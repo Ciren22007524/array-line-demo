@@ -1,0 +1,11 @@
+services:
+  mes:
+    build:
+      context: .
+      dockerfile: services/mes/Dockerfile
+    ports:
+      - "127.0.0.1:8081:8081"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
