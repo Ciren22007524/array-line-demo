@@ -5,7 +5,14 @@ services:
       dockerfile: services/mes/Dockerfile
     ports:
       - "127.0.0.1:8081:8081"
+    environment:
+      MES_DB_PATH: /data/mes.sqlite
+    volumes:
+      - mes-data:/data
     init: true
     read_only: true
     tmpfs:
       - /tmp
+
+volumes:
+  mes-data:
