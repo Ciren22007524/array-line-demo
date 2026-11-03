@@ -2,7 +2,7 @@
 
 服務監聽 8081。所有回應為 UTF-8 JSON；寫入請求使用
 `application/x-www-form-urlencoded`，可用 curl `--data-urlencode`。
-無外部套件、資料庫或身分驗證，僅供可信任環境展示，資料在服務重啟後清空。
+使用 SQLite 持久化批次與履歷，重啟後保留；無身分驗證，僅供可信任環境展示。
 `actor` 是展示用操作人員標記，並非經驗證的身分。
 
 ## 識別與限制
@@ -10,7 +10,7 @@
 - lotId、waferIds 中每個片號及 route 中每個站號：1–64 個 ASCII 字元，
   開頭為英文字母或數字，其後允許字母、數字、`.`、`_`、`-`。
 - waferIds 與 route 是逗號分隔清單，不可空白、重複或帶空項。
-  批次最多 100 片、路線最多 50 站；同一片號在服務生命週期內不可屬於不同批次。
+  批次最多 100 片、路線最多 50 站；同一片號在同一資料庫內不可屬於不同批次。
 - actor 必填，去除首尾空白後記錄，輸入最多 128 字元。
 - hold／release 的 reason 必填、最多 512 字元；不接受控制字元。
 - 請求本文最多 64 KiB，拒絕未知或重複欄位。
@@ -21,8 +21,9 @@
 | --- | --- | --- |
 | `GET /health` | 無 | 200，`{"service":"mes","status":"up"}` |
 | `POST /lots` | lotId、waferIds、route、actor | 201，批次快照；Location 指向新批次 |
-| `GET /lots` | 無 | 200，`{"lots":[批次快照…]}` |
-| `GET /lots/{lotId}` | 無 | 200，批次快照 |
+| `GET /lots` | query：limit（預設 50，1–100）、offset（預設 0） | 200，lots 摘要清單、total、limit、offset；不含 history／historyTruncated |
+| `GET /lots/{lotId}` | 無 | 200，批次快照，含最近 100 筆履歷 |
+| `GET /lots/{lotId}/history` | query：limit（預設 100，1–100）、offset（預設 0） | 200，history、total、limit、offset；按 sequence 遞增分頁 |
 | `POST /lots/{lotId}/pass` | stationId、actor | 200，過站後的批次快照 |
 | `POST /lots/{lotId}/hold` | reason、actor | 200，暫停後的批次快照 |
 | `POST /lots/{lotId}/release` | reason、actor | 200，恢復後的批次快照 |
@@ -40,8 +41,8 @@
 - 重複 hold、未 hold 時 release、跳站、重複批次與片號都回 409。
 - 每次成功變更附加 history，含 sequence、type、actor、reason、stationId、at（UTC ISO 8601）。
   type 為 CREATE／PASS／HOLD／RELEASE。失敗請求不改變批次或成功操作履歷。
-- 建立批次、片號占用與狀態變更以單一鎖原子處理；並行 hold 和 pass 以實際取得鎖的順序執行。
-  同站並行 pass 僅一個可成功。此保證限單一 MES 程序，不適用多副本。
+- 建立批次、片號占用與狀態變更以 SQLite 交易與檔案鎖原子處理；並行 hold 和 pass 以實際取得鎖的順序執行。
+  同站並行 pass 僅一個可成功。單一程序以同步鎖保護 JDBC 連線；不同程序以 SQLite 寫入鎖序列化，同機本機檔案適用，不支援跨主機共用 WAL 資料庫。
 - 未實作冪等鍵；客戶端在寫入逾時後應先 GET 核對狀態，不盲目重試。
 
 ## 批次快照
@@ -55,6 +56,8 @@
   "completedStations": 0,
   "nextStation": "ARRAY-01",
   "holdReason": null,
+  "historyTotal": 1,
+  "historyTruncated": false,
   "history": [
     {"sequence": 1, "type": "CREATE", "actor": "demo-operator", "reason": "", "stationId": "", "at": "2026-11-03T00:00:00Z"}
   ]
@@ -73,6 +76,11 @@
 | 409 | lot_exists、wafer_exists、wrong_station、lot_held、lot_completed、already_held、not_held |
 | 413 | body_too_large |
 | 415 | unsupported_media_type |
-| 500 | internal_error |
+| 500 | internal_error、storage_error |
+| 503 | storage_busy（資料庫忙碌超過 5 秒；先查狀態再決定是否重試） |
 
-目前沒有持久化、分頁、存量上限或權限控管；長時間展示需重啟服務清空資料。
+快照的 history 最多包含最近 100 筆，按 sequence 遞增排列，historyTotal 為全部履歷筆數，
+historyTruncated 表示有較舊履歷未包含。完整履歷以 history 端點逐頁取得。
+分頁 offset 允許 0–999999999，未知／重複 query 欄位回 400。
+清單按建立順序回傳；沒有刪除功能，因此既有資料不會因重啟消失或自動清除。
+目前未實作存量上限或權限控管；備份與磁碟空間管理見 [儲存說明](../docs/storage.md)。

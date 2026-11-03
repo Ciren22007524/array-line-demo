@@ -1,6 +1,7 @@
-.git
-**/*.class
-**/__pycache__
-build
-.env
-.env.*
+**
+!services/
+!services/mes/
+!services/mes/MesServer.java
+!build/
+!build/deps/
+!build/deps/sqlite-jdbc.jar

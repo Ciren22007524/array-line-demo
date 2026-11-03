@@ -4,6 +4,12 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,12 +19,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 
-/** In-memory MES demo. Restarting the process clears all production test data. */
+/** SQLite-backed MES demo with transactional state and audit history. */
 public class MesServer {
     private static final int MAX_BODY = 65_536;
-    private static final Store STORE = new Store();
+    private static Store STORE;
 
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws Exception {
+        STORE = new Store(Path.of(System.getenv().getOrDefault("MES_DB_PATH", "data/mes.sqlite")));
         var server = HttpServer.create(new InetSocketAddress(8081), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/", exchange -> {
@@ -33,9 +40,12 @@ public class MesServer {
                 }
             }
         });
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(1)));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            server.stop(1);
+            STORE.close();
+        }));
         server.start();
-        System.out.println("MES listening on port 8081 (in-memory demo)");
+        System.out.println("MES listening on port 8081 (SQLite persistence)");
     }
 
     private static void dispatch(HttpExchange exchange) throws IOException {
@@ -48,7 +58,8 @@ public class MesServer {
         if (path.equals("/lots")) {
             method(exchange, "GET", "POST");
             if (exchange.getRequestMethod().equals("GET")) {
-                respond(exchange, 200, Map.of("lots", STORE.list()));
+                var page = page(exchange, 50);
+                respond(exchange, 200, STORE.list(page[0], page[1]));
             } else {
                 var form = form(exchange, Set.of("lotId", "waferIds", "route", "actor"));
                 var lot = STORE.create(identifier(required(form, "lotId")),
@@ -67,6 +78,12 @@ public class MesServer {
                 respond(exchange, 200, STORE.get(lotId));
                 return;
             }
+            if (parts.length == 4 && parts[3].equals("history")) {
+                method(exchange, "GET");
+                var page = page(exchange, 100);
+                respond(exchange, 200, STORE.history(lotId, page[0], page[1]));
+                return;
+            }
             if (parts.length == 4 && Set.of("pass", "hold", "release").contains(parts[3])) {
                 method(exchange, "POST");
                 String action = parts[3];
@@ -79,6 +96,27 @@ public class MesServer {
             }
         }
         throw new ApiError(404, "not_found", "Unknown endpoint");
+    }
+
+    private static int[] page(HttpExchange exchange, int defaultLimit) {
+        int limit = defaultLimit;
+        int offset = 0;
+        var seen = new java.util.HashSet<String>();
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query != null && !query.isEmpty()) {
+            for (String pair : query.split("&", -1)) {
+                String[] field = pair.split("=", -1);
+                if (field.length != 2 || !Set.of("limit", "offset").contains(field[0])
+                        || !seen.add(field[0]) || !field[1].matches("[0-9]{1,9}")) {
+                    throw new ApiError(400, "invalid_request", "Use integer limit and offset");
+                }
+                int value = Integer.parseInt(field[1]);
+                if (field[0].equals("limit")) limit = value;
+                else offset = value;
+            }
+        }
+        if (limit < 1 || limit > 100) throw new ApiError(400, "invalid_request", "limit must be 1-100");
+        return new int[] {limit, offset};
     }
 
     private static void method(HttpExchange exchange, String... allowed) {
@@ -179,66 +217,212 @@ public class MesServer {
         }
     }
 
-    /** All transitions, uniqueness checks and snapshots share one lock. */
-    private static class Store {
-        private final Map<String, Lot> lots = new LinkedHashMap<>();
-        private final Map<String, String> waferOwners = new LinkedHashMap<>();
+    /** SQLite is the source of truth; no lots or histories are cached across requests. */
+    private static class Store implements AutoCloseable {
+        private final Connection db;
 
-        synchronized Map<String, Object> create(String id, List<String> wafers, List<String> route, String actor) {
-            actor = text(actor, 128, "actor");
-            if (lots.containsKey(id)) throw new ApiError(409, "lot_exists", "Lot already exists");
-            for (String wafer : wafers) {
-                if (waferOwners.containsKey(wafer)) {
-                    throw new ApiError(409, "wafer_exists", "Wafer already belongs to a lot: " + wafer);
-                }
+        Store(Path path) throws Exception {
+            path = path.toAbsolutePath().normalize();
+            Files.createDirectories(path.getParent());
+            Class.forName("org.sqlite.JDBC");
+            db = DriverManager.getConnection("jdbc:sqlite:" + path);
+            try {
+                execute("PRAGMA foreign_keys=ON");
+                execute("PRAGMA busy_timeout=5000");
+                execute("PRAGMA journal_mode=WAL");
+                execute("PRAGMA synchronous=FULL");
+                execute("PRAGMA cache_size=-8192");
+                execute("PRAGMA temp_store=FILE");
+                tx(true, () -> {
+                    int version = count("PRAGMA user_version");
+                    if (version != 0 && version != 1) throw new SQLException("Unsupported schema version");
+                    if (version == 0) {
+                        execute("CREATE TABLE lots (id TEXT PRIMARY KEY, station_index INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0 CHECK(held IN (0,1)), hold_reason TEXT, event_count INTEGER NOT NULL DEFAULT 0)");
+                        execute("CREATE TABLE wafers (id TEXT PRIMARY KEY, lot_id TEXT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, UNIQUE(lot_id, position))");
+                        execute("CREATE TABLE route (lot_id TEXT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, station TEXT NOT NULL, PRIMARY KEY(lot_id, position), UNIQUE(lot_id, station))");
+                        execute("CREATE TABLE events (lot_id TEXT NOT NULL REFERENCES lots(id), sequence INTEGER NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL, station TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(lot_id, sequence))");
+                        execute("PRAGMA user_version=1");
+                    }
+                    return null;
+                });
+            } catch (Exception error) {
+                db.close();
+                throw error;
             }
-            var lot = new Lot(id, wafers, route);
-            lot.event("CREATE", actor, "", "");
-            lots.put(id, lot);
-            wafers.forEach(wafer -> waferOwners.put(wafer, id));
-            return lot.snapshot();
         }
 
-        synchronized List<Map<String, Object>> list() {
-            return lots.values().stream().map(Lot::snapshot).toList();
+        synchronized Map<String, Object> create(String id, List<String> wafers, List<String> route, String actor) {
+            String operator = text(actor, 128, "actor");
+            return tx(true, () -> {
+                if (count("SELECT count(*) FROM lots WHERE id=?", id) != 0)
+                    throw new ApiError(409, "lot_exists", "Lot already exists");
+                for (String wafer : wafers) {
+                    if (count("SELECT count(*) FROM wafers WHERE id=?", wafer) != 0)
+                        throw new ApiError(409, "wafer_exists", "Wafer already belongs to a lot: " + wafer);
+                }
+                execute("INSERT INTO lots(id) VALUES(?)", id);
+                for (int i = 0; i < wafers.size(); i++)
+                    execute("INSERT INTO wafers VALUES(?,?,?)", wafers.get(i), id, i);
+                for (int i = 0; i < route.size(); i++)
+                    execute("INSERT INTO route VALUES(?,?,?)", id, i, route.get(i));
+                var lot = new Lot(id, wafers, route);
+                lot.event("CREATE", operator, "", "");
+                save(lot);
+                return lot.snapshot();
+            });
+        }
+
+        synchronized Map<String, Object> list(int limit, int offset) {
+            return tx(false, () -> {
+                var results = new ArrayList<Map<String, Object>>();
+                var ids = strings("SELECT id FROM lots ORDER BY rowid LIMIT ? OFFSET ?", limit, offset);
+                for (String id : ids) {
+                    var summary = load(id, false).snapshot();
+                    summary.remove("history");
+                    summary.remove("historyTruncated");
+                    results.add(summary);
+                }
+                return Map.of("lots", results, "limit", limit, "offset", offset,
+                        "total", count("SELECT count(*) FROM lots"));
+            });
         }
 
         synchronized Map<String, Object> get(String id) {
-            return find(id).snapshot();
+            return tx(false, () -> load(id, true).snapshot());
+        }
+
+        synchronized Map<String, Object> history(String id, int limit, int offset) {
+            return tx(false, () -> {
+                if (count("SELECT count(*) FROM lots WHERE id=?", id) == 0)
+                    throw new ApiError(404, "lot_not_found", "Unknown lot");
+                return Map.of("history", events(id, limit, offset, false), "limit", limit,
+                        "offset", offset, "total", count("SELECT event_count FROM lots WHERE id=?", id));
+            });
         }
 
         synchronized Map<String, Object> act(String id, String action, String actor, String detail) {
-            actor = text(actor, 128, "actor");
-            Lot lot = find(id);
-            if (action.equals("pass")) {
-                String station = identifier(detail);
-                if (lot.held) throw new ApiError(409, "lot_held", "Release the lot before passing a station");
-                if (lot.finished()) throw new ApiError(409, "lot_completed", "Lot has completed its route");
-                if (!lot.route.get(lot.index).equals(station)) {
-                    throw new ApiError(409, "wrong_station", "Expected station: " + lot.route.get(lot.index));
+            String operator = text(actor, 128, "actor");
+            return tx(true, () -> {
+                Lot lot = load(id, true);
+                if (action.equals("pass")) {
+                    String station = identifier(detail);
+                    if (lot.held) throw new ApiError(409, "lot_held", "Release the lot before passing a station");
+                    if (lot.finished()) throw new ApiError(409, "lot_completed", "Lot has completed its route");
+                    if (!lot.route.get(lot.index).equals(station))
+                        throw new ApiError(409, "wrong_station", "Expected station: " + lot.route.get(lot.index));
+                    lot.index++;
+                    lot.event("PASS", operator, "", station);
+                } else if (action.equals("hold")) {
+                    if (lot.finished()) throw new ApiError(409, "lot_completed", "Completed lot cannot be held");
+                    if (lot.held) throw new ApiError(409, "already_held", "Lot is already held");
+                    lot.holdReason = text(detail, 512, "reason");
+                    lot.held = true;
+                    lot.event("HOLD", operator, lot.holdReason, "");
+                } else {
+                    if (!lot.held) throw new ApiError(409, "not_held", "Lot is not held");
+                    String reason = text(detail, 512, "reason");
+                    lot.held = false;
+                    lot.holdReason = null;
+                    lot.event("RELEASE", operator, reason, "");
                 }
-                lot.index++;
-                lot.event("PASS", actor, "", station);
-            } else if (action.equals("hold")) {
-                if (lot.finished()) throw new ApiError(409, "lot_completed", "Completed lot cannot be held");
-                if (lot.held) throw new ApiError(409, "already_held", "Lot is already held");
-                lot.holdReason = text(detail, 512, "reason");
-                lot.held = true;
-                lot.event("HOLD", actor, lot.holdReason, "");
-            } else {
-                if (!lot.held) throw new ApiError(409, "not_held", "Lot is not held");
-                String reason = text(detail, 512, "reason");
-                lot.held = false;
-                lot.holdReason = null;
-                lot.event("RELEASE", actor, reason, "");
-            }
-            return lot.snapshot();
+                save(lot);
+                return lot.snapshot();
+            });
         }
 
-        private Lot find(String id) {
-            Lot lot = lots.get(id);
-            if (lot == null) throw new ApiError(404, "lot_not_found", "Unknown lot");
-            return lot;
+        private Lot load(String id, boolean withHistory) throws SQLException {
+            try (var statement = prepare("SELECT station_index,held,hold_reason,event_count FROM lots WHERE id=?", id);
+                 var row = statement.executeQuery()) {
+                if (!row.next()) throw new ApiError(404, "lot_not_found", "Unknown lot");
+                var lot = new Lot(id, strings("SELECT id FROM wafers WHERE lot_id=? ORDER BY position", id),
+                        strings("SELECT station FROM route WHERE lot_id=? ORDER BY position", id));
+                lot.index = row.getInt(1);
+                lot.held = row.getBoolean(2);
+                lot.holdReason = row.getString(3);
+                lot.eventCount = row.getInt(4);
+                if (withHistory) lot.history.addAll(events(id, 100, 0, true));
+                return lot;
+            }
+        }
+
+        private List<Map<String, Object>> events(String id, int limit, int offset, boolean latest) throws SQLException {
+            var result = new ArrayList<Map<String, Object>>();
+            String order = latest ? "DESC" : "ASC";
+            try (var statement = prepare("SELECT sequence,type,actor,reason,station,at FROM events WHERE lot_id=? ORDER BY sequence " + order + " LIMIT ? OFFSET ?", id, limit, offset);
+                 var rows = statement.executeQuery()) {
+                while (rows.next()) result.add(Map.of("sequence", rows.getInt(1), "type", rows.getString(2),
+                        "actor", rows.getString(3), "reason", rows.getString(4), "stationId", rows.getString(5), "at", rows.getString(6)));
+            }
+            if (latest) java.util.Collections.reverse(result);
+            return result;
+        }
+
+        private void save(Lot lot) throws SQLException {
+            execute("UPDATE lots SET station_index=?, held=?, hold_reason=?, event_count=? WHERE id=?",
+                    lot.index, lot.held ? 1 : 0, lot.holdReason, lot.eventCount, lot.id);
+            var event = lot.history.getLast();
+            execute("INSERT INTO events VALUES(?,?,?,?,?,?,?)", lot.id, event.get("sequence"), event.get("type"),
+                    event.get("actor"), event.get("reason"), event.get("stationId"), event.get("at"));
+        }
+
+        private PreparedStatement prepare(String sql, Object... args) throws SQLException {
+            var statement = db.prepareStatement(sql);
+            try {
+                for (int i = 0; i < args.length; i++) statement.setObject(i + 1, args[i]);
+                return statement;
+            } catch (SQLException error) {
+                statement.close();
+                throw error;
+            }
+        }
+
+        private void execute(String sql, Object... args) throws SQLException {
+            try (var statement = prepare(sql, args)) { statement.execute(); }
+        }
+
+        private int count(String sql, Object... args) throws SQLException {
+            try (var statement = prepare(sql, args); var rows = statement.executeQuery()) {
+                return rows.next() ? rows.getInt(1) : 0;
+            }
+        }
+
+        private List<String> strings(String sql, Object... args) throws SQLException {
+            var result = new ArrayList<String>();
+            try (var statement = prepare(sql, args); var rows = statement.executeQuery()) {
+                while (rows.next()) result.add(rows.getString(1));
+            }
+            return result;
+        }
+
+        private interface Work<T> { T run() throws SQLException; }
+
+        private <T> T tx(boolean write, Work<T> work) {
+            boolean begun = false;
+            try {
+                execute(write ? "BEGIN IMMEDIATE" : "BEGIN");
+                begun = true;
+                T result = work.run();
+                execute("COMMIT");
+                return result;
+            } catch (SQLException | RuntimeException error) {
+                if (begun) {
+                    try { execute("ROLLBACK"); }
+                    catch (SQLException rollback) { error.addSuppressed(rollback); }
+                }
+                if (error instanceof ApiError api) throw api;
+                if (error instanceof SQLException sql) {
+                    System.err.println("SQLite operation failed; code=" + sql.getErrorCode());
+                    if ((sql.getErrorCode() & 255) == 5 || (sql.getErrorCode() & 255) == 6)
+                        throw new ApiError(503, "storage_busy", "Database is busy; check state before retrying");
+                    throw new ApiError(500, "storage_error", "Database operation failed");
+                }
+                throw (RuntimeException) error;
+            }
+        }
+
+        @Override public synchronized void close() {
+            try { db.close(); }
+            catch (SQLException error) { System.err.println("SQLite close failed"); }
         }
     }
 
@@ -248,6 +432,7 @@ public class MesServer {
         final List<String> route;
         final List<Map<String, Object>> history = new ArrayList<>();
         int index;
+        int eventCount;
         boolean held;
         String holdReason;
 
@@ -260,8 +445,9 @@ public class MesServer {
         boolean finished() { return index == route.size(); }
 
         void event(String type, String actor, String reason, String station) {
-            history.add(Map.of("sequence", history.size() + 1, "type", type, "actor", actor,
+            history.add(Map.of("sequence", ++eventCount, "type", type, "actor", actor,
                     "reason", reason, "stationId", station, "at", Instant.now().toString()));
+            if (history.size() > 100) history.removeFirst();
         }
 
         Map<String, Object> snapshot() {
@@ -274,6 +460,8 @@ public class MesServer {
             result.put("nextStation", finished() ? null : route.get(index));
             result.put("holdReason", holdReason);
             result.put("history", List.copyOf(history));
+            result.put("historyTotal", eventCount);
+            result.put("historyTruncated", eventCount > history.size());
             return result;
         }
     }

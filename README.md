@@ -7,7 +7,8 @@
 ## 開發與驗證
 
 需求：完整 Java 25 JDK（含 `javac`）；HTTP smoke test 使用 Python 3 標準函式庫。
-無第三方 Java 依賴，不需 Maven、Gradle、資料庫或密鑰。
+使用 SQLite JDBC，不需 Maven、Gradle、獨立資料庫服務或密鑰。
+首次啟動或 Docker build 前先執行 `python3 scripts/fetch_deps.py`，下載並校驗固定版本驅動。
 
 本次雲端工作區已在 `/workspace/tools/java25` 安裝 Temurin 25.0.5。
 在此工作區使用原生模式前，先於目前 shell 設定：
@@ -24,7 +25,7 @@ javac -version
 在 repo 根目錄啟動 MES：
 
 ```sh
-java services/mes/MesServer.java
+java --enable-native-access=ALL-UNNAMED -cp 'build/deps/*' services/mes/MesServer.java
 ```
 
 在另一個終端機驗證：
@@ -43,14 +44,19 @@ python3 tests/mes_workflow.py
 ```sh
 mkdir -p build/mes
 javac --release 25 --add-modules jdk.httpserver -d build/mes services/mes/MesServer.java
-java --add-modules jdk.httpserver -cp build/mes MesServer
+java --enable-native-access=ALL-UNNAMED --add-modules jdk.httpserver -cp 'build/mes:build/deps/*' MesServer
 ```
+
+服務未啟動時可執行 `python3 tests/persistence_mes.py`，使用臨時 SQLite
+測試重啟、強制中止恢復與交易回滾；此測試需要 Java 25 及已下載的 JDBC。
+測試資料與正式資料庫隔離。
 
 ## Docker Compose
 
 需求：Docker Engine 與 Compose v2。於 repo 根目錄執行：
 
 ```sh
+python3 scripts/fetch_deps.py
 docker compose up --build -d
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8081/health
 python3 tests/smoke_mes.py
@@ -82,7 +88,9 @@ MES 啟動後執行 `python3 demo/mes_flow.py`，可依序操作建立批次與�
 過站、hold 阻擋、release 恢復並完成整批。
 詳細手動操作見 [展示情境](demo/README.md)，欄位與狀態規則見 [MES API](contracts/mes-api.md)。
 
-目前採單一程序記憶體儲存，**重啟即清空資料**。無身分驗證或權限控管，
+資料保存於 SQLite，**重啟後保留**；原生預設 `data/mes.sqlite`，可用 `MES_DB_PATH` 指定。
+Compose 使用 `mes-data` named volume，`docker compose down` 不刪資料，`down -v` 會刪除。
+清單與履歷採分頁，詳見 [儲存、備份與空間管理](docs/storage.md)。無身分驗證或權限控管，
 僅供可信任環境展示；不直接用於真實產線。各片隨整批共同過站。
 
 下一個里程碑與目前驗證狀態見 [專案進度](docs/STATUS.md)。
