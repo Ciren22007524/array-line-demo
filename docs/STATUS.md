@@ -41,4 +41,21 @@
 - 單機本機檔案；不支援跨主機共用 WAL 資料庫。
 - actor 為展示標記，無身分驗證或權限控管；整批共同過站，未支援拆批與重工。
 - 機台模擬器與 FDC 尚未實作。
-- 本次不推送、建立 PR 或發布環境。
+## GitHub 交付狀態
+
+- 程式碼已推送至 `origin/feat/mes-sqlite`，功能提交為 `96455af`。
+- 使用者已要求建立 PR 並合併 main；目前因代理拒絕 api.github.com 而尚未建立 PR。
+- 網路設定草稿已加入 api.github.com，保留既有套件管理器預設網域；草稿儲存成功不代表執行環境已套用。
+- PR 說明已存入 [PR-mes-sqlite.md](PR-mes-sqlite.md)，可供下一個 session 使用。
+
+### 新 session 接續
+
+1. 確認環境設定的 api.github.com 已套用，再讀取專案規則與此進度文件。
+2. `git fetch origin`，檢查工作目錄；在乾淨狀態切換至 feat/mes-sqlite（不要覆寫既有修改）。
+3. 使用 `gh pr list --state open --head feat/mes-sqlite` 確認是否已有 PR，避免重複建立。
+4. 若無既有 PR：`gh pr create --base main --head feat/mes-sqlite --title 'feat: add Java 25 MES workflow with SQLite persistence' --body-file docs/PR-mes-sqlite.md`。
+5. 檢查 PR 差異、合併衝突、必要檢查與審查規則，符合後以一般 merge 合併 main，不繞過保護規則。
+6. 確認 PR 已合併並更新遠端 main；不發布任何應用程式或環境。
+
+若 API 仍回 403，先檢查現行網路政策；Git 成功不代表 API 有權限。
+不要因 token 環境變數未設定就要求新的 token，也不要嘗試繞過代理。
