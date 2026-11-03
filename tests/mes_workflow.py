@@ -141,7 +141,36 @@ class MesWorkflowTest(unittest.TestCase):
         self.assertEqual(self.create()[0], 201)
         status, payload = self.request('/lots')
         self.assertEqual(status, 200)
-        self.assertIn(self.lot, [lot['lotId'] for lot in payload['lots']])
+        self.assertGreaterEqual(payload['total'], 1)
+        status, last = self.request('/lots?limit=1&offset=' + str(payload['total'] - 1))
+        self.assertEqual(status, 200)
+        self.assertEqual(last['lots'][0]['lotId'], self.lot)
+
+    def test_list_and_history_pagination(self):
+        self.assertEqual(self.create()[0], 201)
+        status, page = self.request('/lots?limit=1&offset=0')
+        self.assertEqual(status, 200)
+        self.assertEqual(len(page['lots']), 1)
+        self.assertNotIn('history', page['lots'][0])
+        self.assertEqual(page['limit'], 1)
+        self.assertEqual(self.request('/lots?limit=1&offset=999999999')[1]['lots'], [])
+        for query in ('limit=0', 'limit=101', 'offset=-1', 'limit=x', 'limit=1&limit=2', 'unknown=1'):
+            self.assertEqual(self.request('/lots?' + query)[0], 400)
+        for _ in range(52):
+            self.assertEqual(self.action('hold', reason='test')[0], 200)
+            self.assertEqual(self.action('release', reason='test')[0], 200)
+        lot = self.get()
+        self.assertEqual(lot['historyTotal'], 105)
+        self.assertTrue(lot['historyTruncated'])
+        self.assertEqual(len(lot['history']), 100)
+        self.assertEqual(lot['history'][0]['sequence'], 6)
+        status, page = self.request(f'/lots/{self.lot}/history?limit=2&offset=0')
+        self.assertEqual(status, 200)
+        self.assertEqual(page['total'], 105)
+        self.assertEqual([e['sequence'] for e in page['history']], [1, 2])
+        self.assertEqual(self.request(f'/lots/{self.lot}/history?limit=2&offset=104')[1]['history'][0]['sequence'], 105)
+        self.assertEqual(self.request(f'/lots/{self.lot}/history?offset=105')[1]['history'], [])
+        self.assertEqual(self.request(f'/lots/{self.lot}/history?limit=101')[0], 400)
 
     def get_missing_error(self):
         status, error = self.request('/lots/' + self.lot)
