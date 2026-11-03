@@ -1,0 +1,12 @@
+*.class
+build/
+.env
+.env.*
+!.env.example
+__pycache__/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+backups/
