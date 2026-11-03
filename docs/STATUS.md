@@ -4,31 +4,41 @@
 
 ## 已完成
 
-- 依交接文件重新建立 Java 25 monorepo 骨架；原始 ZIP 未提供，非原始碼還原。
-- MES 提供 `GET /health`，其他服務與介面目錄保留待實作。
-- 提供 Dockerfile、Compose 與 HTTP smoke test。
-- 已在目前雲端工作區安裝 Temurin JDK 25.0.5：`/workspace/tools/java25`。
-
-## 驗證結果
-
-| 檢查 | 結果 |
-| --- | --- |
-| `docker compose up --build -d` | 通過，Java 25 編譯並啟動 MES。 |
-| 容器模式 `python3 tests/smoke_mes.py` | 3 項測試通過。 |
-| Java 25 `java services/mes/MesServer.java` | 啟動成功，3 項 HTTP 測試通過。 |
-| `javac --release 25` 後執行 | 編譯、啟動成功，3 項 HTTP 測試通過。 |
-| `docker compose config --quiet` | 通過。 |
-
-測試涵蓋健康檢查內容、未知路徑 404 與 POST 回傳 405／Allow。
-本次啟動的容器與原生服務均已停止。尚未推送、建立 PR 或發布環境。
-Compose 基底映像使用 Temurin 25 主版本標籤；安全更新可能改變映像內容。
+- 依交接文件重新建立 Java 25 monorepo 骨架；非原始 ZIP 還原。
+- MES：建立批次與片號、依路線過站、hold 阻擋過站、release 從原站恢復。
+- 批號／片號唯一性、狀態衝突與輸入驗證；成功操作保留人員、原因與時間履歷。
+- 提供 MES API 契約、可執行展示腳本、手動操作範例與 HTTP 整合測試。
+- 其他服務與操作介面保留待實作。
 
 ## 進行中
 
-- 無。
+- 無。本次 MES 里程碑已完成。
 
-## 下一步
+## 驗證結果
 
-- MES：建立批次與片號 → 過站 → hold 阻擋下一站 → release 恢復過站。
-- MES 流程驗證後再接機台模擬器與 FDC。
-- 展示資料使用公開資料或明確標示的測試資料。
+依使用者要求，全部功能與文件完成後才執行以下集中驗證。
+
+| 啟動方式 | 結果 |
+| --- | --- |
+| `docker compose up --build -d` | Java 25 編譯成功；3 項 smoke test、8 項流程測試全數通過；展示腳本成功。 |
+| `java services/mes/MesServer.java` | 3 項 smoke test、8 項流程測試全數通過；展示腳本成功。 |
+| `javac --release 25` 後執行 | 編譯成功；3 項 smoke test、8 項流程測試全數通過；展示腳本成功。 |
+| `docker compose config --quiet`、`git diff --check` | 通過。 |
+
+共 11 個測試案例，在三種模式各執行一次，共 33 次通過；另有 3 次完整展示。
+涵蓋 hold 阻擋與 release 恢復、跳站／完成狀態衝突、批號／片號唯一性、
+建立失敗不占用片號、輸入／媒體類型／本文大小，以及 8 個並行請求僅一次過站成功。
+
+驗證器第一次在容器關閉後以 bind 檢查埠時中斷；改用連線檢查後完成剩餘原生驗證，
+應用程式未因該檢查中斷而修改。所有本次啟動的服務與容器均已停止。
+
+目前工作區提供 Temurin JDK 25.0.5：`/workspace/tools/java25`。
+Compose 使用 Temurin 25 主版本標籤；安全更新可能改變基底映像內容。
+
+## 限制與下一步
+
+- 記憶體儲存，重啟會清空；單一程序、整批共同過站，未支援拆批與重工。
+- actor 是展示標記，未有身分驗證、權限或持久化；僅供可信任環境展示。
+- MES 驗證通過後再接機台模擬器與 FDC；其餘服務尚未實作。
+- 展示僅使用公開或明確標示的測試資料。
+- 本次不推送、建立 PR 或發布環境。

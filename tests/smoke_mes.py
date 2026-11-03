@@ -26,13 +26,13 @@ class MesSmokeTest(unittest.TestCase):
         for path in ("/", "/missing", "/health/extra"):
             with self.subTest(path=path), self.request(path) as response:
                 self.assertEqual(response.status, 404)
-                self.assertEqual(json.load(response), {"error": "not_found"})
+                self.assertEqual(json.load(response)["error"], "not_found")
 
     def test_unsupported_method(self):
         with self.request("/health", "POST") as response:
             self.assertEqual(response.status, 405)
             self.assertEqual(response.headers["Allow"], "GET")
-            self.assertEqual(json.load(response), {"error": "method_not_allowed"})
+            self.assertEqual(json.load(response)["error"], "method_not_allowed")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # array-line-demo
 
 以機台模擬器建立可操作的 Array 產線軟體 demo，模擬生產環境上會遇到的問題。
-採單一 monorepo，各服務逐步獨立部署。目前僅實作 MES 健康檢查。
+採單一 monorepo，各服務逐步獨立部署。目前實作 MES 批次與片號、依路線過站、hold／release 與操作履歷。
 本骨架依交接文件重新建立，並非原始 ZIP 的還原。
 
 ## 開發與驗證
@@ -33,6 +33,7 @@ java services/mes/MesServer.java
 curl -fsS http://127.0.0.1:8081/health
 # {"service":"mes","status":"up"}
 python3 tests/smoke_mes.py
+python3 tests/mes_workflow.py
 ```
 
 使用 Ctrl+C 停止服務。8081 需未被其他程式使用。
@@ -53,6 +54,7 @@ java --add-modules jdk.httpserver -cp build/mes MesServer
 docker compose up --build -d
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8081/health
 python3 tests/smoke_mes.py
+python3 tests/mes_workflow.py
 docker compose down
 ```
 
@@ -64,14 +66,23 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 
 | 路徑 | 責任與現況 |
 | --- | --- |
-| `services/mes` | 已實作 `/health`；未來管理批次、片號、過站與 hold／release，執行製程處置指令。 |
+| `services/mes` | 已實作健康檢查、批次、片號、過站、hold／release 與履歷。 |
 | `services/fdc` | 預留：接製程量測、產生超限事件。 |
 | `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
 | `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
 | `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |
 | `simulator` | 預留機台替身。 |
 | `apps` | 預留操作介面。 |
-| `contracts` | 預留 API／事件契約。 |
-| `demo` | 預留展示情境；僅使用公開或標示清楚的測試資料。 |
+| `contracts` | MES API 契約；跨服務事件待實作。 |
+| `demo` | 可執行 MES 展示情境；全部使用明確標示的測試資料。 |
+
+## MES 展示
+
+MES 啟動後執行 `python3 demo/mes_flow.py`，可依序操作建立批次與片號、
+過站、hold 阻擋、release 恢復並完成整批。
+詳細手動操作見 [展示情境](demo/README.md)，欄位與狀態規則見 [MES API](contracts/mes-api.md)。
+
+目前採單一程序記憶體儲存，**重啟即清空資料**。無身分驗證或權限控管，
+僅供可信任環境展示；不直接用於真實產線。各片隨整批共同過站。
 
 下一個里程碑與目前驗證狀態見 [專案進度](docs/STATUS.md)。
