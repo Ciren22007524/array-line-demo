@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 let names = ['入料', '搬送', '製程入口', '製程出口', '檢查', '出料'];
 let state = null, busy = false, connected = false, messageTimer;
+let loginSession = null;
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const time = seconds => seconds ? new Date(seconds * 1000).toLocaleTimeString('zh-TW', {hour12:false}) : '—';
 const fixed = value => Number(value).toFixed(1);
@@ -16,9 +17,11 @@ function notify(text, error=false) {
 
 async function request(path, payload) {
   const response = await fetch(path, {method:payload === undefined ? 'GET' : 'POST',
-    headers:payload === undefined ? {} : {'Content-Type':'application/json'},
+    credentials:'same-origin',
+    headers:payload === undefined ? {} : {'Content-Type':'application/json', 'X-CSRF-Token':loginSession?.csrfToken || ''},
     body:payload === undefined ? undefined : JSON.stringify(payload), signal:AbortSignal.timeout(10000)});
   const result = await response.json();
+  if (response.status === 401) { location.replace('/login'); throw new Error('登入已逾時'); }
   if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
   return result;
 }
@@ -138,4 +141,16 @@ $('export').addEventListener('click', () => {
   const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href=url; a.download='array-monitor-events.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
 });
 function clock(){ $('clock').textContent = new Date().toLocaleString('zh-TW',{hour12:false}); }
-clock(); setInterval(clock,1000); poll();
+clock(); setInterval(clock,1000);
+async function initialize() {
+  try {
+    loginSession = await request('/api/auth/session');
+    $('signed-in-user').textContent = loginSession.user.email || loginSession.user.sub;
+    poll();
+  } catch(error) { notify('登入服務暫時無法使用，請重新整理。', true); }
+}
+$('logout').addEventListener('click', async () => {
+  try { await request('/auth/logout', {}); location.replace('/login'); }
+  catch(error) { notify(error.message, true); }
+});
+initialize();
