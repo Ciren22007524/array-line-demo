@@ -42,6 +42,11 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
           compatibilityDate: '2026-10-01',
           bindings: { APP_ORIGIN: origin, SSO_ISSUER: issuer, SSO_CLIENT_ID: 'array' },
           durableObjects: { AUTH_STATE: { className: 'AuthState', useSQLite: true } },
+          ratelimits: {
+            REQUEST_LIMITER: { namespace_id: '441001', simple: { limit: 120, period: 60 } },
+            LOGIN_LIMITER: { namespace_id: '441002', simple: { limit: 10, period: 60 } },
+            CALLBACK_LIMITER: { namespace_id: '441003', simple: { limit: 30, period: 60 } },
+          },
           outboundService: async (req) => {
             const url = new URL(req.url);
             if (url.pathname === '/.well-known/openid-configuration')
@@ -120,8 +125,21 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
       (await dispatch(origin + '/api/me', { headers: { Cookie: session } })).status,
       401,
     );
+    let limited = false;
+    for (let i = 0; i < 12; i++) {
+      const attempt = await dispatch(origin + '/auth/login', {
+        headers: { 'CF-Connecting-IP': '203.0.113.70' },
+      });
+      if (attempt.status === 429) {
+        assert.equal(attempt.headers.get('Retry-After'), '60');
+        limited = true;
+        break;
+      }
+      assert.equal(attempt.status, 303);
+    }
+    assert.ok(limited, 'Real rate limit binding must reject repeated login');
     console.log(
-      'Workerd + SQLite Durable Objects: PKCE/JWT login, replay rejection, identity and logout passed',
+      'Workerd + SQLite Durable Objects: PKCE/JWT login, replay rejection, identity, logout and rate limit passed',
     );
   } finally {
     await mf.dispose();

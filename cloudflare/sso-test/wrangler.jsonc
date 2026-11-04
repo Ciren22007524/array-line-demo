@@ -13,5 +13,18 @@
   },
   "durable_objects": { "bindings": [{ "name": "AUTH_STATE", "class_name": "AuthState" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthState"] }],
+  "ratelimits": [
+    {
+      "name": "REQUEST_LIMITER",
+      "namespace_id": "441001",
+      "simple": { "limit": 120, "period": 60 },
+    },
+    { "name": "LOGIN_LIMITER", "namespace_id": "441002", "simple": { "limit": 10, "period": 60 } },
+    {
+      "name": "CALLBACK_LIMITER",
+      "namespace_id": "441003",
+      "simple": { "limit": 30, "period": 60 },
+    },
+  ],
   "observability": { "enabled": false },
 }
