@@ -2,6 +2,7 @@
 
 以機台模擬器建立可操作的 Array 產線軟體 demo，模擬生產環境上會遇到的問題。
 採單一 monorepo，各服務逐步獨立部署。目前實作 MES 批次與片號、依路線過站、hold／release 與操作履歷。
+已加入以 sensor 事件顯示片號位置的流片監控畫面，以及模擬機台與 FDC 異常處理閉環。
 本骨架依交接文件重新建立，並非原始 ZIP 的還原。
 
 ## 開發與驗證
@@ -73,12 +74,12 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | 已實作健康檢查、批次、片號、過站、hold／release 與履歷。 |
-| `services/fdc` | 預留：接製程量測、產生超限事件。 |
+| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+ 標準函式庫）。 |
 | `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
 | `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
 | `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |
-| `simulator` | 預留機台替身。 |
-| `apps` | 預留操作介面。 |
+| `simulator` | 三片六站流片、sensor ON/OFF、卡片／超限／斷線模擬與站位標籤設定。 |
+| `apps` | 同源流片監控畫面，追蹤片號、sensor、FDC 與事件。 |
 | `contracts` | MES API 契約；跨服務事件待實作。 |
 | `demo` | 可執行 MES 展示情境；全部使用明確標示的測試資料。 |
 
@@ -94,3 +95,24 @@ Compose 使用 `mes-data` named volume，`docker compose down` 不刪資料，`d
 僅供可信任環境展示；不直接用於真實產線。各片隨整批共同過站。
 
 下一個里程碑與目前驗證狀態見 [專案進度](docs/STATUS.md)。
+
+## 流片監控畫面
+
+```sh
+python3 scripts/fetch_deps.py
+docker compose --profile monitor up --build -d
+```
+
+開啟 `http://127.0.0.1:8082`，按「建立展示批次」→「開始流片」。
+六個 sensor 依序顯示片號；站間只顯示搬送，斷線時保留最後已知位置並標示過期。
+可注入 S03 卡片、S04 展示溫度超限或 sensor 斷線，驗證 FDC 要求 MES hold、人工複判 release。
+此畫面不連真實設備，所有片號與量測均為展示資料。
+
+日常停止：`docker compose --profile monitor down`，不加 `-v` 以保留 MES 與監控資料。
+原生啟動、畫面操作與配置見 [操作介面](apps/README.md)，規格見 [監控契約](contracts/equipment-monitor.md)。
+
+監控規則、位置狀態、保存與 HTTP 測試可獨立執行：
+
+```sh
+python3 tests/equipment_monitor.py
+```

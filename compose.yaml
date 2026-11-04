@@ -14,5 +14,21 @@ services:
     tmpfs:
       - /tmp
 
+  monitor:
+    profiles: [monitor]
+    build:
+      context: .
+      dockerfile: services/fdc/Dockerfile
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on: [mes]
+    volumes:
+      - monitor-data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+
 volumes:
   mes-data:
+  monitor-data:
