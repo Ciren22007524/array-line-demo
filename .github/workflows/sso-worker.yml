@@ -1,0 +1,25 @@
+name: SSO Worker
+on:
+  pull_request:
+    paths: ['cloudflare/sso-test/**', 'package.json', 'package-lock.json', '.github/workflows/sso-worker.yml']
+  push:
+    branches: [main]
+    paths: ['cloudflare/sso-test/**', 'package.json', 'package-lock.json', '.github/workflows/sso-worker.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sso-worker-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - run: npm ci
+      - run: npm run test:sso-worker
+      - run: npm run test:sso-runtime

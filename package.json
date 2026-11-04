@@ -1,0 +1,23 @@
+{
+  "name": "array-sso-test",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.0 || ^24 || >=26"
+  },
+  "scripts": {
+    "build": "wrangler deploy --config cloudflare/sso-test/wrangler.jsonc --dry-run",
+    "deploy": "wrangler deploy --config cloudflare/sso-test/wrangler.jsonc",
+    "dev:sso": "wrangler dev --config cloudflare/sso-test/wrangler.jsonc",
+    "test:sso-worker": "node --test cloudflare/sso-test/test/*.test.js",
+    "test:sso-runtime": "node cloudflare/sso-test/test/runtime.cjs"
+  },
+  "dependencies": {
+    "oauth4webapi": "3.8.8"
+  },
+  "devDependencies": {
+    "jose": "6.2.12",
+    "wrangler": "4.150.0"
+  }
+}
