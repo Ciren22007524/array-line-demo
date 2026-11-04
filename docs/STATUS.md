@@ -18,6 +18,9 @@
 
 ## 後端 SSO（2026-11-04）
 
+程式 PR：[Array #4](https://github.com/Ciren22007524/array-line-demo/pull/4)；
+登入 client 登記：[auth-service #33](https://github.com/Ciren22007524/auth-service/pull/33)。
+
 使用者指定正式網址 `https://array.cirenjhong.com`，串接既有 auth-service。
 已查核 auth-service main `b6d99c3` 的現行標準 OIDC 契約；該 repo 另以
 `feature-array-client` 登記 `array` 與精確 `/auth/callback`，未修改登入提供者核心邏輯。
