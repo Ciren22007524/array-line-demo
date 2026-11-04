@@ -1,6 +1,7 @@
 """Isolated SQLite tests. Stop MES first; requires Java 25 and fetched JDBC."""
 
 import json
+import secrets
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,8 @@ import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
+
+os.environ.setdefault('MES_SERVICE_TOKEN', secrets.token_urlsafe(32))
 
 REPO = Path(__file__).resolve().parents[1]
 JAVA = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_HOME') else shutil.which('java')
@@ -77,7 +80,7 @@ class PersistenceTest(unittest.TestCase):
     def request(self, path, **fields):
         data = urlencode(fields).encode() if fields else None
         request = Request('http://127.0.0.1:8081' + path, data=data,
-                          headers={'Content-Type': 'application/x-www-form-urlencoded'})
+                          headers={'Content-Type': 'application/x-www-form-urlencoded', 'Authorization': 'Bearer ' + os.environ['MES_SERVICE_TOKEN']})
         try:
             response = self.opener.open(request, timeout=10)
         except HTTPError as error:
