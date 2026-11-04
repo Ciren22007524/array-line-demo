@@ -1,0 +1,8 @@
+[
+  {"id":"S01","name":"入料","module":"LOAD PORT"},
+  {"id":"S02","name":"搬送","module":"TRANSFER"},
+  {"id":"S03","name":"製程入口","module":"PROCESS IN"},
+  {"id":"S04","name":"製程出口","module":"PROCESS OUT"},
+  {"id":"S05","name":"檢查","module":"INSPECTION"},
+  {"id":"S06","name":"出料","module":"UNLOAD"}
+]
