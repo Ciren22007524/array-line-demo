@@ -7,7 +7,19 @@ import { createApp } from '../src/app.js';
 
 const origin = 'https://array.cirenjhong.com',
   issuer = 'https://auth.cirenjhong.com';
-const env = { APP_ORIGIN: origin, SSO_ISSUER: issuer, SSO_CLIENT_ID: 'array' };
+const allow = {
+  async limit() {
+    return { success: true };
+  },
+};
+const env = {
+  APP_ORIGIN: origin,
+  SSO_ISSUER: issuer,
+  SSO_CLIENT_ID: 'array',
+  REQUEST_LIMITER: allow,
+  LOGIN_LIMITER: allow,
+  CALLBACK_LIMITER: allow,
+};
 const keys = await generateKeyPair('RS256');
 const publicKey = {
   ...(await exportJWK(keys.publicKey)),
