@@ -8,6 +8,7 @@
 !services/fdc/
 !services/fdc/*.py
 !services/fdc/Dockerfile
+!services/fdc/requirements.txt
 !simulator/
 !simulator/*.py
 !simulator/layout.json
