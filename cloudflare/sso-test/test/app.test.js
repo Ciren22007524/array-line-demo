@@ -1,0 +1,232 @@
+/** 使用真實 RSA 簽章與隔離 fetch，確認 Worker 後端 OIDC 與 session 邊界。 */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPair, exportJWK, SignJWT } from 'jose';
+import * as oauth from 'oauth4webapi';
+import { createApp } from '../src/app.js';
+
+const origin = 'https://array.cirenjhong.com',
+  issuer = 'https://auth.cirenjhong.com';
+const env = { APP_ORIGIN: origin, SSO_ISSUER: issuer, SSO_CLIENT_ID: 'array' };
+const keys = await generateKeyPair('RS256');
+const publicKey = {
+  ...(await exportJWK(keys.publicKey)),
+  kid: 'test-key',
+  use: 'sig',
+  alg: 'RS256',
+};
+function cookies(response) {
+  return response.headers
+    .getSetCookie()
+    .map((value) => value.split(';')[0])
+    .join('; ');
+}
+
+function fixture() {
+  const records = new Map();
+  const store = (key) => ({
+    async put(value) {
+      records.set(key, structuredClone(value));
+    },
+    async read() {
+      const value = records.get(key);
+      return value?.expires > Date.now() / 1000 ? structuredClone(value) : null;
+    },
+    async take() {
+      const value = records.get(key);
+      records.delete(key);
+      return value?.expires > Date.now() / 1000 ? value : null;
+    },
+    async remove() {
+      records.delete(key);
+    },
+  });
+  const state = {
+    exchange: 0,
+    nonce: '',
+    challenge: '',
+    claims: {},
+    down: false,
+    badKey: false,
+    tokenBody: null,
+  };
+  const app = createApp(async (input, init) => {
+    const url = new URL(input);
+    if (state.down)
+      return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
+    if (url.pathname === '/.well-known/openid-configuration')
+      return Response.json({
+        issuer,
+        authorization_endpoint: issuer + '/oidc/auth',
+        token_endpoint: issuer + '/oidc/token',
+        jwks_uri: issuer + '/oidc/jwks',
+        response_types_supported: ['code'],
+        subject_types_supported: ['public'],
+        id_token_signing_alg_values_supported: ['RS256'],
+        token_endpoint_auth_methods_supported: ['none'],
+        code_challenge_methods_supported: ['S256'],
+      });
+    if (url.pathname === '/oidc/jwks') return Response.json({ keys: [publicKey] });
+    assert.equal(url.href, issuer + '/oidc/token');
+    state.exchange++;
+    const params = new URLSearchParams(init.body);
+    state.tokenBody = params;
+    assert.equal(params.get('client_id'), 'array');
+    assert.equal(params.get('redirect_uri'), origin + '/auth/callback');
+    assert.equal(params.get('grant_type'), 'authorization_code');
+    assert.equal(params.has('client_secret'), false);
+    if ((await oauth.calculatePKCECodeChallenge(params.get('code_verifier'))) !== state.challenge)
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    const key = state.badKey ? (await generateKeyPair('RS256')).privateKey : keys.privateKey;
+    const idToken = await new SignJWT({
+      sub: 'usr_worker',
+      email: 'worker@example.test',
+      name: '<script>bad()</script>',
+      nonce: state.nonce,
+      iss: issuer,
+      aud: 'array',
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 900,
+      ...state.claims,
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+      .sign(key);
+    return Response.json({
+      token_type: 'Bearer',
+      access_token: 'backend-only-token',
+      expires_in: 900,
+      id_token: idToken,
+    });
+  });
+  const call = (path, init = {}, customEnv = env) =>
+    app(new Request(origin + path, init), customEnv, store);
+  async function start() {
+    const response = await call('/auth/login');
+    assert.equal(response.status, 303);
+    const url = new URL(response.headers.get('Location'));
+    assert.equal(url.origin, issuer);
+    state.nonce = url.searchParams.get('nonce');
+    state.challenge = url.searchParams.get('code_challenge');
+    return {
+      cookie: cookies(response),
+      callback: '/auth/callback?code=one-time&state=' + url.searchParams.get('state'),
+    };
+  }
+  return { state, records, call, start };
+}
+
+test('登入、後端換碼、簽章驗證、身分顯示與立即登出', async () => {
+  const f = fixture();
+  assert.equal((await f.call('/api/me')).status, 401);
+  const login = await f.start();
+  const callback = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+  assert.equal(callback.headers.get('Location'), '/');
+  assert.ok(
+    callback.headers
+      .getSetCookie()
+      .some(
+        (value) =>
+          value.includes('Secure') && value.includes('HttpOnly') && value.includes('SameSite=Lax'),
+      ),
+  );
+  assert.ok(!JSON.stringify(callback.headers.getSetCookie()).includes('backend-only-token'));
+  const cookie = cookies(callback);
+  const me = await (await f.call('/api/me', { headers: { Cookie: cookie } })).json();
+  assert.equal(me.user.sub, 'usr_worker');
+  assert.ok(!JSON.stringify(me).includes('access_token'));
+  const page = await (await f.call('/', { headers: { Cookie: cookie } })).text();
+  assert.ok(page.includes('&lt;script&gt;'));
+  assert.ok(!page.includes('<script>bad()'));
+  const csrf = page.match(/name="csrf" value="([^"]+)"/)[1];
+  for (const [requestOrigin, value] of [
+    [origin, 'wrong'],
+    ['https://evil.test', csrf],
+  ])
+    assert.equal(
+      (
+        await f.call('/auth/logout', {
+          method: 'POST',
+          headers: {
+            Cookie: cookie,
+            Origin: requestOrigin,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({ csrf: value }),
+        })
+      ).status,
+      403,
+    );
+  const logout = await f.call('/auth/logout', {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      Origin: origin,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({ csrf }),
+  });
+  assert.equal(logout.status, 303);
+  assert.equal((await f.call('/api/me', { headers: { Cookie: cookie } })).status, 401);
+  assert.equal(f.state.exchange, 1);
+});
+
+test('state、瀏覽器綁定、過期及回呼重放拒絕', async () => {
+  for (const kind of ['state', 'cookie', 'expiry']) {
+    const f = fixture(),
+      login = await f.start();
+    if (kind === 'expiry') for (const value of f.records.values()) value.expires = 1;
+    const result = await f.call(
+      kind === 'state' ? login.callback.replace(/state=.*/, 'state=wrong') : login.callback,
+      { headers: { Cookie: kind === 'cookie' ? '' : login.cookie } },
+    );
+    assert.equal(result.headers.get('Location'), '/?error=login_failed');
+    assert.equal(f.state.exchange, 0);
+  }
+  const f = fixture(),
+    login = await f.start();
+  await f.call(login.callback, { headers: { Cookie: login.cookie } });
+  assert.equal(
+    (await f.call(login.callback, { headers: { Cookie: login.cookie } })).headers.get('Location'),
+    '/?error=login_failed',
+  );
+  assert.equal(f.state.exchange, 1);
+});
+
+test('錯誤 issuer／audience／nonce／效期／簽章與 PKCE 拒絕', async () => {
+  for (const invalid of [
+    { iss: 'https://evil.test' },
+    { aud: 'planner' },
+    { nonce: 'wrong' },
+    { exp: 1 },
+    { sub: '' },
+    { iat: Math.floor(Date.now() / 1000) + 1000 },
+    'signature',
+    'pkce',
+  ]) {
+    const f = fixture(),
+      login = await f.start();
+    if (invalid === 'signature') f.state.badKey = true;
+    else if (invalid === 'pkce') f.state.challenge = 'wrong';
+    else f.state.claims = invalid;
+    const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+    assert.equal(result.headers.get('Location'), '/?error=login_failed', JSON.stringify(invalid));
+    assert.equal([...f.records.keys()].filter((key) => key.startsWith('session:')).length, 0);
+  }
+});
+
+test('session 到期、設定錯誤、來源及 provider 中斷皆拒絕', async () => {
+  const f = fixture(),
+    login = await f.start();
+  const callback = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+  for (const value of f.records.values()) value.expires = 1;
+  assert.equal((await f.call('/api/me', { headers: { Cookie: cookies(callback) } })).status, 401);
+  assert.equal((await f.call('/', {}, { ...env, APP_ORIGIN: '' })).status, 503);
+  assert.equal((await f.call('/', {}, { ...env, APP_ORIGIN: 'https://other.test' })).status, 400);
+  f.state.down = true;
+  // 清除快取前的換碼仍必須因上游中斷而拒絕。
+  const second = await f.start();
+  assert.equal(
+    (await f.call(second.callback, { headers: { Cookie: second.cookie } })).headers.get('Location'),
+    '/?error=login_failed',
+  );
+});
