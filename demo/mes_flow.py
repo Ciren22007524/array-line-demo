@@ -1,6 +1,7 @@
 """Execute a synthetic MES scenario against a running local MES instance."""
 
 import json
+import os
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
@@ -14,7 +15,7 @@ def main():
     def post(path, expected=200, **fields):
         fields['actor'] = 'demo-operator'
         request = Request('http://127.0.0.1:8081' + path, data=urlencode(fields).encode(),
-                          headers={'Content-Type': 'application/x-www-form-urlencoded'})
+                          headers={'Content-Type': 'application/x-www-form-urlencoded', 'Authorization': 'Bearer ' + os.environ.get('MES_SERVICE_TOKEN', '')})
         try:
             response = opener.open(request, timeout=5)
         except HTTPError as error:

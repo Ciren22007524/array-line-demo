@@ -1,6 +1,7 @@
 """Run against an already started MES: python3 tests/smoke_mes.py."""
 
 import json
+import os
 import unittest
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -10,7 +11,7 @@ class MesSmokeTest(unittest.TestCase):
     opener = build_opener(ProxyHandler({}))  # Local checks never need an egress proxy.
 
     def request(self, path, method="GET"):
-        request = Request("http://127.0.0.1:8081" + path, method=method)
+        request = Request("http://127.0.0.1:8081" + path, method=method, headers={"Authorization": "Bearer " + os.environ.get("MES_SERVICE_TOKEN", "")})
         try:
             return self.opener.open(request, timeout=5)
         except HTTPError as response:

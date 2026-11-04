@@ -10,10 +10,10 @@
 原生：先依根目錄 README 啟動 Java 25 MES，再開另一個終端機執行：
 
 ```sh
-python3 services/fdc/monitor.py
+.venv/bin/python services/fdc/monitor.py
 ```
 
-開啟 `http://127.0.0.1:8082`。需要 Python 3.11+。
+先依 [SSO 設定](../docs/sso.md) 安裝依賴與注入設定；正式開啟 `https://array.cirenjhong.com` 登入。需要 Python 3.11+。
 
 Compose（repo 根目錄）：
 
@@ -22,12 +22,12 @@ python3 scripts/fetch_deps.py
 docker compose --profile monitor up --build -d
 ```
 
-畫面同為 `http://127.0.0.1:8082`；MES 維持 8081。日常停止使用
+監控 8082 僅供本機 TLS 代理上游；MES 8081 不對外發布。先設定 `.env.example` 的值。日常停止使用
 `docker compose --profile monitor down`，不加 `-v`，以保留兩個資料 volume。
 
 ## 操作
 
-1. 按「建立展示批次」產生三片展示片號並同步 MES。
+1. SSO 登入後，按「建立展示批次」產生三片展示片號並同步 MES。
 2. 按「開始流片」，觀察 sensor ON/OFF、逐片位置及站間移動。
 3. 正常情境會在全部片號出料後完成 MES 的 `DEMO-SENSOR` 站。
 4. 新批次開始前選「量測超限」，S04 量測超出門檻後會要求 MES hold。

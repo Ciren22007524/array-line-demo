@@ -5,13 +5,14 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'simulator'))
 from equipment import SENSORS, advance, new_run
 from rules import DEFAULT_LIMITS, limits, measurement, timed_out
+from auth import AuthenticationError, SSO
 
 
 class Conflict(Exception):
@@ -30,10 +32,12 @@ class MesClient:
         self.base = base.rstrip('/')
         # MES is an explicit local/container service, never an Internet destination.
         self.opener = build_opener(ProxyHandler({}))
+        self.service_token = os.environ.get('MES_SERVICE_TOKEN', '')
 
     def request(self, path, fields=None):
         request = Request(self.base + path, data=urlencode(fields).encode() if fields else None,
-                          headers={'Content-Type': 'application/x-www-form-urlencoded'})
+                          headers={'Content-Type': 'application/x-www-form-urlencoded',
+                                   **({'Authorization': 'Bearer ' + self.service_token} if self.service_token else {})})
         try:
             response = self.opener.open(request, timeout=7)
         except HTTPError as error:
@@ -133,7 +137,7 @@ class Monitor:
             elif desired == 'ACTIVE' and lot['status'] == 'HELD' and mes.get('releaseRequested'):
                 # Only an explicit release command can set desired back to ACTIVE.
                 action = 'release'
-                fields.update(actor='demo-operator', reason=mes.get('releaseReason', '展示人工複判'))
+                fields.update(actor=mes.get('releaseActor', 'demo-operator'), reason=mes.get('releaseReason', '展示人工複判'))
             elif desired == 'COMPLETED' and lot['status'] == 'ACTIVE':
                 action = 'pass'
                 fields.update(actor='demo-simulator', stationId='DEMO-SENSOR')
@@ -184,12 +188,16 @@ class Monitor:
             self.synchronize()
             self.save()
 
-    def command(self, name, payload):
+    def command(self, name, payload, actor=None):
         with self.lock:
             before = deepcopy(self.state)
             pending = list(self.pending)
             try:
                 self._command(name, payload)
+                if actor:
+                    self.event('OPERATOR_COMMAND', command=name, actor=actor)
+                    if name == 'release':
+                        self.state['mes']['releaseActor'] = actor
                 self.save()
             except Exception:
                 self.state = before
@@ -283,42 +291,97 @@ class Monitor:
             self.db.close()
 
 
-def handler(monitor):
+def handler(monitor, auth):
     class Handler(BaseHTTPRequestHandler):
-        def reply(self, status, payload):
+        def reply(self, status, payload, cookies=()):
             data = json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(data)))
+            for cookie in cookies:
+                self.send_header('Set-Cookie', cookie)
             self.end_headers()
             self.wfile.write(data)
 
+        def redirect(self, location, cookies=()):
+            self.send_response(303)
+            self.send_header('Location', location)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            for cookie in cookies:
+                self.send_header('Set-Cookie', cookie)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def user_session(self):
+            return auth.session(self.headers.get('Cookie'))
+
         def do_GET(self):
             path = urlsplit(self.path).path
+            if path == '/auth/login':
+                try:
+                    location, cookie = auth.begin(self.headers.get('Cookie'))
+                    self.redirect(location, [cookie])
+                except Exception:
+                    self.reply(503, {'error': 'sso_unavailable'})
+                return
+            if path == '/auth/callback':
+                try:
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True, max_num_fields=10)
+                    if any(len(values) != 1 for values in query.values()):
+                        raise AuthenticationError('duplicate_parameter')
+                    cookies = auth.callback(self.headers.get('Cookie'), {k: v[0] for k, v in query.items()})
+                    self.redirect('/', cookies)
+                except Exception:
+                    self.redirect('/login?error=login_failed', [auth.cookie(auth.transaction_cookie, '', 0)])
+                return
+            session = self.user_session()
+            if path.startswith('/api/') and not session:
+                self.reply(401, {'error': 'login_required'})
+                return
+            if path == '/api/auth/session':
+                self.reply(200, session)
+                return
             if path == '/api/state':
                 self.reply(200, monitor.snapshot())
                 return
-            allowed = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}
+            if path == '/' and not session:
+                self.redirect('/login')
+                return
+            allowed = {'/': 'index.html', '/login': 'login.html', '/login.js': 'login.js',
+                       '/app.js': 'app.js', '/style.css': 'style.css'}
             if path not in allowed:
                 self.reply(404, {'error': 'not_found'})
                 return
             data = (ROOT / 'apps/equipment-monitor' / allowed[path]).read_bytes()
             self.send_response(200)
-            self.send_header('Content-Type', {'/': 'text/html; charset=utf-8', '/app.js': 'text/javascript; charset=utf-8',
-                                             '/style.css': 'text/css; charset=utf-8'}[path])
+            self.send_header('Content-Type', 'text/javascript; charset=utf-8' if path.endswith('.js') else
+                             'text/css; charset=utf-8' if path.endswith('.css') else 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-cache')
             self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
 
         def do_POST(self):
-            # JSON and same-origin requests prevent cross-site browser form writes.
+            session = self.user_session()
+            if not session:
+                self.reply(401, {'error': 'login_required'})
+                return
+            # 使用設定的外部 origin，不信任代理標頭或任意 Host。
             origin = self.headers.get('Origin')
-            if origin and origin != 'http://' + self.headers.get('Host', ''):
+            if origin != auth.origin:
                 self.reply(403, {'error': 'origin_not_allowed'})
+                return
+            import secrets
+            if not secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), session['csrfToken']):
+                self.reply(403, {'error': 'csrf_failed'})
+                return
+            if urlsplit(self.path).path == '/auth/logout':
+                self.reply(200, {'ok': True}, [auth.logout(self.headers.get('Cookie'))])
                 return
             try:
                 if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
@@ -335,7 +398,7 @@ def handler(monitor):
                 if not path.startswith('/api/commands/'):
                     self.reply(404, {'error': 'not_found'})
                     return
-                self.reply(200, monitor.command(path.removeprefix('/api/commands/'), payload))
+                self.reply(200, monitor.command(path.removeprefix('/api/commands/'), payload, actor=session['user']['sub']))
             except Conflict as error:
                 self.reply(409, {'error': str(error)})
             except (ValueError, TypeError) as error:
@@ -355,10 +418,15 @@ def main():
     parser.add_argument('--port', type=int, default=8082)
     parser.add_argument('--database', default='data/equipment.sqlite')
     parser.add_argument('--mes-url', default='http://127.0.0.1:8081')
+    parser.add_argument('--auth-database', default='data/auth.sqlite')
     args = parser.parse_args()
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
+    Path(args.auth_database).resolve().parent.mkdir(parents=True, exist_ok=True)
+    if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
+        raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
+    auth = SSO.from_env(args.auth_database)
     monitor = Monitor(args.database, MesClient(args.mes_url))
-    server = ThreadingHTTPServer((args.host, args.port), handler(monitor))
+    server = ThreadingHTTPServer((args.host, args.port), handler(monitor, auth))
     stopping = threading.Event()
 
     def loop():
@@ -381,6 +449,7 @@ def main():
         worker.join(timeout=20)
         if not worker.is_alive():
             monitor.close()
+            auth.close()
 
 
 if __name__ == '__main__':
