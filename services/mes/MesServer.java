@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,8 +24,10 @@ import java.util.concurrent.Executors;
 public class MesServer {
     private static final int MAX_BODY = 65_536;
     private static Store STORE;
+    private static final String SERVICE_TOKEN = System.getenv().getOrDefault("MES_SERVICE_TOKEN", "");
 
     public static void main(String[] args) throws Exception {
+        if (SERVICE_TOKEN.length() < 32) throw new IllegalArgumentException("MES_SERVICE_TOKEN must contain at least 32 characters");
         STORE = new Store(Path.of(System.getenv().getOrDefault("MES_DB_PATH", "data/mes.sqlite")));
         var server = HttpServer.create(new InetSocketAddress(8081), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -54,6 +57,12 @@ public class MesServer {
             method(exchange, "GET");
             respond(exchange, 200, Map.of("service", "mes", "status", "up"));
             return;
+        }
+        if (!MessageDigest.isEqual(
+                ("Bearer " + SERVICE_TOKEN).getBytes(StandardCharsets.UTF_8),
+                exchange.getRequestHeaders().getFirst("Authorization") == null ? new byte[0]
+                        : exchange.getRequestHeaders().getFirst("Authorization").getBytes(StandardCharsets.UTF_8))) {
+            throw new ApiError(401, "service_auth_required", "Internal service authentication required");
         }
         if (path.equals("/lots")) {
             method(exchange, "GET", "POST");

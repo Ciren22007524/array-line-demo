@@ -2,7 +2,7 @@
 
 服務監聽 8081。所有回應為 UTF-8 JSON；寫入請求使用
 `application/x-www-form-urlencoded`，可用 curl `--data-urlencode`。
-使用 SQLite 持久化批次與履歷，重啟後保留；無身分驗證，僅供可信任環境展示。
+使用 SQLite 持久化批次與履歷，重啟後保留；除 health 外需 `Authorization: Bearer <MES_SERVICE_TOKEN>`，僅供內部展示。
 `actor` 是展示用操作人員標記，並非經驗證的身分。
 
 ## 識別與限制
@@ -84,3 +84,5 @@ historyTruncated 表示有較舊履歷未包含。完整履歷以 history 端點
 分頁 offset 允許 0–999999999，未知／重複 query 欄位回 400。
 清單按建立順序回傳；沒有刪除功能，因此既有資料不會因重啟消失或自動清除。
 目前未實作存量上限或權限控管；備份與磁碟空間管理見 [儲存說明](../docs/storage.md)。
+
+MES 不接受 SSO cookie。監控後端以服務 token 呼叫，人工 release 身分由已驗證 session 的 sub 填入。
