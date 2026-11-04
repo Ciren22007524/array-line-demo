@@ -9,6 +9,8 @@
 
 需求：完整 Java 25 JDK（含 `javac`）；HTTP smoke test 使用 Python 3 標準函式庫。
 使用 SQLite JDBC，不需 Maven、Gradle、獨立資料庫服務或密鑰。
+執行前先依 [SSO 設定](docs/sso.md) 安裝依賴、設定 APP_ORIGIN，並由秘密管理注入至少 32 字元的 MES_SERVICE_TOKEN。
+MES、監控與 API 測試須使用同一個內部 token；Compose 參考 `.env.example`。
 首次啟動或 Docker build 前先執行 `python3 scripts/fetch_deps.py`，下載並校驗固定版本驅動。
 
 本次雲端工作區已在 `/workspace/tools/java25` 安裝 Temurin 25.0.5。
@@ -59,14 +61,11 @@ java --enable-native-access=ALL-UNNAMED --add-modules jdk.httpserver -cp 'build/
 ```sh
 python3 scripts/fetch_deps.py
 docker compose up --build -d
-curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8081/health
-python3 tests/smoke_mes.py
-python3 tests/mes_workflow.py
 docker compose down
 ```
 
 Dockerfile 使用 Temurin 25，編譯目標為 `--release 25`，以非 root 使用者執行。
-Compose 僅將 8081 發布至本機；原生模式監聽所有介面，僅用於可信任的開發環境。
+Compose 不發布 MES 8081；監控 8082 僅供 TLS 代理上游。原生模式需內部服務 token，僅供可信任的開發環境。
 Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 
 ## 服務邊界
@@ -91,7 +90,7 @@ MES 啟動後執行 `python3 demo/mes_flow.py`，可依序操作建立批次與�
 
 資料保存於 SQLite，**重啟後保留**；原生預設 `data/mes.sqlite`，可用 `MES_DB_PATH` 指定。
 Compose 使用 `mes-data` named volume，`docker compose down` 不刪資料，`down -v` 會刪除。
-清單與履歷採分頁，詳見 [儲存、備份與空間管理](docs/storage.md)。無身分驗證或權限控管，
+清單與履歷採分頁，詳見 [儲存、備份與空間管理](docs/storage.md)。監控使用 SSO，MES 僅接受內部服務 token；角色分級尚未實作，
 僅供可信任環境展示；不直接用於真實產線。各片隨整批共同過站。
 
 下一個里程碑與目前驗證狀態見 [專案進度](docs/STATUS.md)。
@@ -103,7 +102,8 @@ python3 scripts/fetch_deps.py
 docker compose --profile monitor up --build -d
 ```
 
-開啟 `http://127.0.0.1:8082`，按「建立展示批次」→「開始流片」。
+完成 [SSO／TLS 設定](docs/sso.md) 後，開啟 `https://array.cirenjhong.com` 登入，按「建立展示批次」→「開始流片」。
+本機 8082 是代理上游，不再提供匿名操作。
 六個 sensor 依序顯示片號；站間只顯示搬送，斷線時保留最後已知位置並標示過期。
 可注入 S03 卡片、S04 展示溫度超限或 sensor 斷線，驗證 FDC 要求 MES hold、人工複判 release。
 此畫面不連真實設備，所有片號與量測均為展示資料。
@@ -114,5 +114,6 @@ docker compose --profile monitor up --build -d
 監控規則、位置狀態、保存與 HTTP 測試可獨立執行：
 
 ```sh
-python3 tests/equipment_monitor.py
+.venv/bin/python tests/equipment_monitor.py
+.venv/bin/python tests/sso.py
 ```

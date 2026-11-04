@@ -13,7 +13,31 @@
 
 ## 進行中
 
-- 無未完成的展示功能；下一步為確認真實機台 sensor 配置與接入規格。
+- 後端 SSO 程式與隔離驗證完成；正式部署／Google 登入驗收待完成。
+- 機台圖像與整線改版暫緩；使用者要求先完成 SSO。
+
+## 後端 SSO（2026-11-04）
+
+使用者指定正式網址 `https://array.cirenjhong.com`，串接既有 auth-service。
+已查核 auth-service main `b6d99c3` 的現行標準 OIDC 契約；該 repo 另以
+`feature-array-client` 登記 `array` 與精確 `/auth/callback`，未修改登入提供者核心邏輯。
+
+- 瀏覽器導向 SSO，Array 後端處理 state／nonce／PKCE S256、授權碼交換與 RS256 ID token 驗證。
+- 瀏覽器僅持不透明 HttpOnly／Secure／SameSite=Lax cookie；token 保存於後端獨立 SQLite。
+- 頁面與 API 需 session，寫入另驗 CSRF／Origin；登出立即撤銷本站 session，SSO／Google 登入保留。
+- Session 不超過 ID token 效期，無 refresh／offline_access；以固定 sub 記錄人工操作與 release actor。
+- MES 強制要求至少 32 字元內部服務 token；Compose 不再發布 MES 8081，避免繞過登入。
+- 缺少來源或服務 token 時拒絕啟動；TLS 代理、機密注入與資料庫保存見 [SSO 設定](sso.md)。
+- [登入畫面](sso-login.png) 已加入，尚未部署 Array 應用程式、設定 DNS 或驗收真實 Google 登入。
+
+驗證：14 項 SSO 測試、13 項監控回歸、原生 MES 12 項 HTTP 與 5 項持久化測試通過；
+另驗證 MES 無／錯誤 token 回 401、正確 token 可用。Chromium 隔離 OIDC 實測登入、操作、
+登出後 401、無前端 token／localStorage 與 390px 登入頁通過。
+監控 Docker 映像含固定依賴建置成功；完整 Java Compose 不在本次重建範圍。
+故意略過 OIDC claims 驗證時，issuer／audience／nonce 拒絕測試失敗，證明檢查有效。
+
+尚待實機驗收：auth-service 的 Array client 登記部署生效、Array HTTPS 代理與服務機密配置，
+以及真實 Google 登入／回呼／API／登出。未完成前不宣稱正式 SSO 已可用。
 
 ## Sensor 流片監控里程碑（2026-11-04）
 
@@ -65,7 +89,7 @@
 
 - SQLite 資料仍會占磁碟；不自動刪除履歷，需另定封存與保留期限。
 - 單機本機檔案；不支援跨主機共用 WAL 資料庫。
-- actor 為展示標記，無身分驗證或權限控管；整批共同過站，未支援拆批與重工。
+- 人工操作以 SSO sub 記錄，角色分級尚未實作；整批共同過站，未支援拆批與重工。
 - 機台模擬器、FDC 與流片監控展示已實作；真實 sensor adapter 尚未實作。
 ## GitHub 交付狀態
 
