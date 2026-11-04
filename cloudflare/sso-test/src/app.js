@@ -1,5 +1,6 @@
 /** 純後端 OIDC 測試入口；瀏覽器只收到不透明 session，token 不下發。 */
 import * as oauth from 'oauth4webapi';
+import { protectEntry } from './rate-limit.js';
 
 const LOGIN_COOKIE = '__Host-array_sso_login';
 const SESSION_COOKIE = '__Host-array_sso_session';
@@ -101,6 +102,8 @@ export function createApp(fetcher = fetch) {
     } catch {
       return json({ error: 'sso_configuration_error' }, 503);
     }
+    const limited = await protectEntry(request, env);
+    if (limited) return limited;
     const client = { client_id: env.SSO_CLIENT_ID, id_token_signed_response_alg: 'RS256' };
     const callback = origin + '/auth/callback';
     const sessionId = readCookie(request, SESSION_COOKIE);
