@@ -18,6 +18,8 @@
 
 ## Cloudflare SSO 獨立測試入口（2026-11-04）
 
+實作與驗證：[PR #5](https://github.com/Ciren22007524/array-line-demo/pull/5)。
+
 使用者目前只要在 Cloudflare 測試 SSO，因此新增 Worker，不啟動 Java／Python／MES。
 根目錄已加入固定依賴的 package.json／package-lock.json。
 
