@@ -10,3 +10,4 @@ data/
 *.sqlite-shm
 *.sqlite-journal
 backups/
+work/

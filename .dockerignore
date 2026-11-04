@@ -5,3 +5,14 @@
 !build/
 !build/deps/
 !build/deps/sqlite-jdbc.jar
+!services/fdc/
+!services/fdc/*.py
+!services/fdc/Dockerfile
+!simulator/
+!simulator/*.py
+!simulator/layout.json
+!apps/
+!apps/equipment-monitor/
+!apps/equipment-monitor/*.html
+!apps/equipment-monitor/*.css
+!apps/equipment-monitor/*.js
