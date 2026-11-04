@@ -1,5 +1,9 @@
 # array-line-demo
 
+**只想在 Cloudflare 測試 SSO：**請先使用 [Cloudflare SSO 測試部署](docs/cloudflare-sso-test.md)。
+Node 填 `22.22.0`，Build command `npm run build`、Deploy command `npm run deploy`；
+此入口不啟動 Java／Python／MES。下方為完整設備應用程式的說明。
+
 以機台模擬器建立可操作的 Array 產線軟體 demo，模擬生產環境上會遇到的問題。
 採單一 monorepo，各服務逐步獨立部署。目前實作 MES 批次與片號、依路線過站、hold／release 與操作履歷。
 已加入以 sensor 事件顯示片號位置的流片監控畫面，以及模擬機台與 FDC 異常處理閉環。
