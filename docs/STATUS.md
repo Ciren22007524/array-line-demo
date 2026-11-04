@@ -72,7 +72,8 @@
 - SQLite 里程碑已透過 [PR #1](https://github.com/Ciren22007524/array-line-demo/pull/1) 以一般 merge 合併至 `main`。
 - 合併提交：`577b540ef740fb23f73c39c111d0de31e898cd61`，已核對遠端 `main`。
 - 上述 41 次通過為前次實作驗證紀錄；PR 交付時未重新執行測試，亦無 GitHub 狀態檢查紀錄。
-- 本次執行環境的 Git HTTP 代理無法連接；GitHub 連接器可用，可用於讀取、建立 PR 與一般合併。不要將此連線問題當成需要新 token 的證據。
+- 前次 SQLite 交付時 Git HTTP 代理無法連接，改用 GitHub 連接器完成。本次已恢復 Git fetch／push，PR 透過連接器操作。
+- Sensor 流片監控實作與驗證見 [PR #3](https://github.com/Ciren22007524/array-line-demo/pull/3)。
 - 未發布應用程式或環境。
 
 ## 下一階段待辦與決策
