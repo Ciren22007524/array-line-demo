@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -16,7 +17,7 @@ class MesWorkflowTest(unittest.TestCase):
 
     def request(self, path, fields=None, raw=None, content_type=None, method=None):
         data = raw if raw is not None else urlencode(fields).encode() if fields is not None else None
-        headers = {}
+        headers = {'Authorization': 'Bearer ' + os.environ.get('MES_SERVICE_TOKEN', '')}
         if data is not None:
             headers['Content-Type'] = content_type or 'application/x-www-form-urlencoded'
         request = Request('http://127.0.0.1:8081' + path, data=data, headers=headers, method=method)

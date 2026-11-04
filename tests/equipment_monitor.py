@@ -200,13 +200,18 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(sum(path.endswith('/pass') for path, _ in self.mes.calls), 1)
 
     def test_http_serves_ui_rejects_cross_origin_and_bad_payload(self):
-        server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.monitor))
+        class TestAuth:
+            def session(self, _header):
+                return {'user': {'sub': 'test-operator'}, 'csrfToken': 'test-csrf'}
+        auth = TestAuth()
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.monitor, auth))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         opener = build_opener(ProxyHandler({}))
         base = f'http://127.0.0.1:{server.server_port}'
+        auth.origin = base
         with opener.open(base) as response:
             self.assertIn('流片監控', response.read().decode())
             self.assertIn("frame-ancestors 'none'", response.headers['Content-Security-Policy'])
@@ -214,8 +219,8 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(json.load(response)['mode'], 'SIMULATION')
         for data, headers, expected in [
             (b'{}', {'Content-Type':'application/json', 'Origin':'http://evil.test'}, 403),
-            (b'{}', {'Content-Type':'text/plain'}, 415),
-            (b'[]', {'Content-Type':'application/json'}, 400),
+            (b'{}', {'Content-Type':'text/plain', 'Origin':base, 'X-CSRF-Token':'test-csrf'}, 415),
+            (b'[]', {'Content-Type':'application/json', 'Origin':base, 'X-CSRF-Token':'test-csrf'}, 400),
         ]:
             with self.subTest(expected=expected), self.assertRaises(HTTPError) as error:
                 opener.open(Request(base+'/api/commands/start', data=data, headers=headers))

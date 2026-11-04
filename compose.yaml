@@ -3,10 +3,9 @@ services:
     build:
       context: .
       dockerfile: services/mes/Dockerfile
-    ports:
-      - "127.0.0.1:8081:8081"
     environment:
       MES_DB_PATH: /data/mes.sqlite
+      MES_SERVICE_TOKEN: ${MES_SERVICE_TOKEN:?Set a random internal service token of at least 32 characters}
     volumes:
       - mes-data:/data
     init: true
@@ -22,6 +21,11 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
     depends_on: [mes]
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-https://array.cirenjhong.com}
+      SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
+      SSO_CLIENT_ID: ${SSO_CLIENT_ID:-array}
+      MES_SERVICE_TOKEN: ${MES_SERVICE_TOKEN:?Set a random internal service token of at least 32 characters}
     volumes:
       - monitor-data:/data
     init: true
