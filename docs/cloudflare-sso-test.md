@@ -67,6 +67,33 @@ Google 登入仍由既有 auth-service 管理，Worker 使用已支援的 public
 - 沒有業務權限、MES、流片或其他帳號資料的讀寫功能。
 - Observability 預設關閉，避免回呼 query 被一般請求紀錄收集；不要開啟含 query／Cookie 的額外 access log。
 
+## 入口限流
+
+Worker 部署時自動建立以下 Rate Limiting bindings，不需另外購買 WAF 規則或填入 secret。
+
+| 範圍（每個 IP） | 每 60 秒門檻 | 綁定／namespace |
+| --- | --- | --- |
+| 全部請求（含首頁、health、API、登出） | 120 次 | REQUEST_LIMITER／441001 |
+| GET /auth/login | 10 次 | LOGIN_LIMITER／441002 |
+| GET /auth/callback | 30 次 | CALLBACK_LIMITER／441003 |
+
+先檢查全入口，再檢查登入／回呼的獨立門檻；超額回 `429 rate_limited`、
+`Retry-After: 60` 與 `Cache-Control: no-store`。請等待約一分鐘再重試。
+缺少綁定或限流服務故障回 `503 rate_limit_unavailable`，不略過保護。
+
+- 在任何 session／登入交易 DO 存取與上游請求之前執行，避免超額請求消耗這些資源。
+- 以 Cloudflare 邊緣提供的 CF-Connecting-IP 計數；不使用 X-Forwarded-For、cookie、state 或 query 當計數鍵。
+- 同一 IP（例如共用公司出口或電信 NAT）會共用額度；不同 IP 分開計數。
+- namespace id 在同一 Cloudflare 帳號會共享計數，這三個 namespace 應專供此 Worker。
+  若已被其他服務使用，須在 wrangler 中換成未使用的正整數 id；避免與 auth-service 的 1001 共用。
+- Cloudflare binding 是各機房的近似限流，可能短暫超過門檻；不是全域嚴格計數，無法擋住所有分散式攻擊。
+- 429 請求仍會執行 Worker 並計入請求量。這項修改保護 DO／上游，不能保證 Workers 配額或費用上限；
+  Cloudflare 邊緣 WAF／DDoS 防護仍須保留。
+- 未修改網域 WAF、DNS、auth-service 或 Butler；Butler webhook 的來源簽章仍由該服務驗證。
+
+規格依據：[Cloudflare Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。
+正式部署後可適量驗收：同一 IP 一分鐘內多次發起登入，預期超額回 429；不要對其他子服務做壓力測試。
+
 ## 本機檢查
 
 ```sh

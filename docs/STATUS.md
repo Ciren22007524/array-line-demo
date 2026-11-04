@@ -16,6 +16,18 @@
 - 後端 SSO 程式與隔離驗證完成；正式部署／Google 登入驗收待完成。
 - 機台圖像與整線改版暫緩；使用者要求先完成 SSO。
 
+## SSO Worker 入口限流（2026-11-04）
+
+依使用者同意，新增 Array SSO Worker 的 IP 限流：全入口 120／分鐘、登入 10／分鐘、回呼 30／分鐘。
+超額回 429 與 Retry-After 60；設定／服務失敗回 503。檢查在 session／交易 DO 與上游請求之前，
+不以 cookie、query、state 或 X-Forwarded-For 計數。部署會自動帶入三個 rate-limit bindings。
+
+9 組 Node 測試通過；真實 workerd、SQLite Durable Objects 與 rate-limit binding 實測登入、
+重放拒絕、登出及登入超額 429 通過，Wrangler dry-run 打包成功。
+尚未由 agent 操作正式 Cloudflare；需等 main 部署生效後驗收。
+這是各機房近似的 IP 限流，不是全域流量／費用上限；429 仍計入 Worker 請求。
+未變更 Butler、auth-service 或網域 WAF。部署界線與門檻見 [說明](cloudflare-sso-test.md#入口限流)。
+
 ## Cloudflare SSO 獨立測試入口（2026-11-04）
 
 實作與驗證：[PR #5](https://github.com/Ciren22007524/array-line-demo/pull/5)。
