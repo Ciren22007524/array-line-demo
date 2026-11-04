@@ -16,6 +16,24 @@
 - 後端 SSO 程式與隔離驗證完成；正式部署／Google 登入驗收待完成。
 - 機台圖像與整線改版暫緩；使用者要求先完成 SSO。
 
+## Cloudflare SSO 獨立測試入口（2026-11-04）
+
+使用者目前只要在 Cloudflare 測試 SSO，因此新增 Worker，不啟動 Java／Python／MES。
+根目錄已加入固定依賴的 package.json／package-lock.json。
+
+- Worker 名稱 `array-sso-test`，根目錄建置，Node `22.22.0`。
+- Build：`npm run build`；Deploy：`npm run deploy`。
+- 固定正式來源 `https://array.cirenjhong.com` 與 callback `/auth/callback`，沿用已登記的 `array` client。
+- 標準 oauth4webapi 後端換碼、PKCE S256、RS256 簽章／claims 驗證；token 驗證後不保存或下發。
+- SQLite-backed Durable Object 保存一次性交易與 session；原子消耗、逾時清除、登出立即撤銷。
+- 不需要 D1 ID、Google／client／MES secret；不啟用 workers.dev／preview URL。
+- 四組 Node 測試涵蓋正向登入／API／登出、錯誤 claims／簽章／PKCE、瀏覽器綁定、重放、逾時與故障。
+- Workers runtime + SQLite Durable Objects 實測登入、後端換碼、簽章、身分、拒絕重放與登出通過。
+- Wrangler dry-run 打包成功；故意移除簽章驗證時，負向測試失敗。未部署至使用者 Cloudflare，也未驗收真實 Google 登入。
+
+實際可填的欄位與驗收步驟見 [Cloudflare SSO 測試部署](cloudflare-sso-test.md)。
+完整設備應用程式仍保留在原目錄；本 Worker 僅為 SSO 測試，不代表 Java／Python 已能在 Workers 執行。
+
 ## 後端 SSO（2026-11-04）
 
 程式 PR：[Array #4](https://github.com/Ciren22007524/array-line-demo/pull/4)；
