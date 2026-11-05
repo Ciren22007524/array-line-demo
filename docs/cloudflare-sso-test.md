@@ -44,7 +44,8 @@ SQLite-backed Durable Objects 可用於 Workers Free，仍受帳號配額限制�
 | `SSO_CLIENT_ID` | Variable | 註冊回傳的 client ID |
 | `SSO_CLIENT_SECRET` | Secret | 同次註冊回傳的 client secret |
 
-兩者必須屬於同一個後端 client，完成設定後重新部署。缺少 secret 回 503，不降級為 public client。
+兩者必須屬於同一個後端 client，完成設定後重新部署。
+在 auth-service「我的子系統」確認此 client 已開放 `email`、`profile`；Array 登入請求為 `openid email profile`。缺少 secret 回 503，不降級為 public client。
 `keep_vars: true` 保留後台變數；repo 不再寫死 `SSO_CLIENT_ID=array`，避免部署覆蓋註冊結果。
 不要把 secret 寫入 wrangler vars、前端、建置命令或 Git。
 Google 登入仍由 auth-service 管理；Worker 用 `client_secret_basic` 在後端交換 token，並保留 S256 PKCE。
@@ -68,7 +69,10 @@ Google 登入仍由 auth-service 管理；Worker 用 `client_secret_basic` 在�
 
 - 一次性 state／nonce／PKCE 交易綁定瀏覽器 cookie，5 分鐘到期；回呼原子消耗，拒絕重放。
 - `oauth4webapi` 處理標準協定，明確驗證 RS256 簽章及 issuer／audience／exp／nonce，另拒絕未來 iat。
-- token 僅在後端換碼／驗證過程使用，完成後不另保存或下發。
+- 後端驗證 ID token 後，用 access token 呼叫 discovery 的 UserInfo endpoint；核對 `sub` 必須相同，從 UserInfo 取得 Email／姓名。
+- UserInfo endpoint 必須與 issuer 同源；取資料失敗或 sub 不一致拒絕登入。缺少的欄位維持「未提供」。
+- token 僅在後端換碼／驗證及 UserInfo 請求中使用，完成後不另保存或下發。
+- 舊 session 不自動更新個人資料；部署或修改 scope 後請登出再登入。
 - session 隨機 ID 僅以 SHA-256 作為 Durable Object 名稱；只保存使用者、CSRF 與效期。
 - Cookie 為 `__Host-`、Secure、HttpOnly、SameSite=Lax，無 Domain。
 - 登入後旋轉 session，效期最多一小時且不超過 ID token exp；DO alarm 清除到期資料。
