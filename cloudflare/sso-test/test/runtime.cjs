@@ -40,7 +40,7 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
           modulesRoot: bundle,
           scriptPath: path.join(bundle, 'index.js'),
           compatibilityDate: '2026-10-01',
-          bindings: { APP_ORIGIN: origin, SSO_ISSUER: issuer, SSO_CLIENT_ID: 'array' },
+          bindings: { APP_ORIGIN: origin, SSO_ISSUER: issuer, SSO_CLIENT_ID: 'array', SSO_CLIENT_SECRET: 'runtime-secret' },
           durableObjects: { AUTH_STATE: { className: 'AuthState', useSQLite: true } },
           ratelimits: {
             REQUEST_LIMITER: { namespace_id: '441001', simple: { limit: 120, period: 60 } },
@@ -62,7 +62,9 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
               });
             if (url.pathname === '/jwks') return Response.json({ keys: [pub] });
             assert.equal(url.href, issuer + '/token');
+            assert.equal(req.headers.get('authorization'), 'Basic ' + btoa('array:runtime%2Dsecret'));
             const body = await req.formData();
+            assert.equal(body.has('client_secret'), false);
             assert.equal(
               await oauth.calculatePKCECodeChallenge(body.get('code_verifier')),
               challenge,
