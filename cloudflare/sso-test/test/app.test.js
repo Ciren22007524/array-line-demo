@@ -16,6 +16,7 @@ const env = {
   APP_ORIGIN: origin,
   SSO_ISSUER: issuer,
   SSO_CLIENT_ID: 'array',
+  SSO_CLIENT_SECRET: 'test-secret',
   REQUEST_LIMITER: allow,
   LOGIN_LIMITER: allow,
   CALLBACK_LIMITER: allow,
@@ -75,7 +76,7 @@ function fixture() {
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
-        token_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: ['client_secret_basic'],
         code_challenge_methods_supported: ['S256'],
       });
     if (url.pathname === '/oidc/jwks') return Response.json({ keys: [publicKey] });
@@ -83,7 +84,9 @@ function fixture() {
     state.exchange++;
     const params = new URLSearchParams(init.body);
     state.tokenBody = params;
-    assert.equal(params.get('client_id'), 'array');
+    if (new Headers(init.headers).get('authorization') !== 'Basic ' + btoa('array:test%2Dsecret'))
+      return Response.json({ error: 'invalid_client' }, { status: 401 });
+    assert.equal(params.has('client_id'), false);
     assert.equal(params.get('redirect_uri'), origin + '/auth/callback');
     assert.equal(params.get('grant_type'), 'authorization_code');
     assert.equal(params.has('client_secret'), false);
@@ -241,4 +244,25 @@ test('session 到期、設定錯誤、來源及 provider 中斷皆拒絕', async
     (await f.call(second.callback, { headers: { Cookie: second.cookie } })).headers.get('Location'),
     '/?error=login_failed',
   );
+});
+
+test('缺少 secret 時拒絕服務，不呼叫上游或儲存', async () => {
+  const app = createApp(() => { throw new Error('unexpected upstream'); });
+  for (const secret of [undefined, '', '   ']) {
+    const result = await app(new Request(origin + '/auth/login'), { ...env, SSO_CLIENT_SECRET: secret }, () => { throw new Error('unexpected storage'); });
+    assert.equal(result.status, 503);
+    assert.deepEqual(await result.json(), { error: 'sso_configuration_error' });
+  }
+});
+
+test('錯誤 secret 被 token endpoint 拒絕，不建立 session 或洩漏憑證', async () => {
+  const f = fixture();
+  const login = await f.start();
+  const result = await f.call(login.callback,
+    { headers: { Cookie: login.cookie } }, { ...env, SSO_CLIENT_SECRET: 'wrong-secret' });
+  assert.equal(result.headers.get('location'), '/?error=login_failed');
+  assert.ok(!cookies(result).includes('__Host-array_sso_session='));
+  assert.ok(!(await result.text()).includes('wrong-secret'));
+  assert.equal(f.state.exchange, 1);
+  assert.ok(![...f.records.keys()].some((key) => key.startsWith('session:')));
 });

@@ -154,3 +154,14 @@ SQLite 與 sensor 監控展示均已完成；以下為接入真實設備前需�
 
 展示閉環已完成。真實製程量測值、sensor 拓樸與接入、正式保留政策及身分權限需另行定案。
 定案前維持模擬資料、不自動刪除履歷，也不發布服務。
+
+## 2026-11-05：Cloudflare SSO 後端 client
+
+依使用者已完成的自助註冊改用 `SSO_CLIENT_ID` 與 Secret `SSO_CLIENT_SECRET`，
+以 client_secret_basic 交換授權碼，保留 PKCE、state、nonce 與 ID token 驗證。
+移除 repo 固定 client ID 並啟用 keep_vars，避免覆蓋後台設定；缺少 secret 回 503。
+此變更限 Cloudflare SSO Worker，完整 MES Python 登入流程未遷移。
+正式部署及真實 Google 登入仍需驗收。
+
+驗證：11 組 Node 測試、workerd + SQLite Durable Object 登入／登出／限流測試及 Wrangler dry-run 打包通過。
+測試涵蓋 Basic 認證、錯誤與缺少 secret，未讀取正式 secret。
