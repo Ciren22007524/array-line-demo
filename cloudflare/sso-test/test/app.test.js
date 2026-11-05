@@ -149,13 +149,17 @@ test('登入、後端換碼、簽章驗證、身分顯示與立即登出', async
   const me = await (await f.call('/api/me', { headers: { Cookie: cookie } })).json();
   assert.equal(me.user.sub, 'usr_worker');
   assert.ok(!JSON.stringify(me).includes('access_token'));
-  const page = await (await f.call('/', { headers: { Cookie: cookie } })).text();
+  assert.equal(callback.headers.get('Referrer-Policy'), 'no-referrer');
+  const home = await f.call('/', { headers: { Cookie: cookie } });
+  assert.equal(home.headers.get('Referrer-Policy'), 'same-origin');
+  const page = await home.text();
   assert.ok(page.includes('&lt;script&gt;'));
   assert.ok(!page.includes('<script>bad()'));
   const csrf = page.match(/name="csrf" value="([^"]+)"/)[1];
   for (const [requestOrigin, value] of [
     [origin, 'wrong'],
     ['https://evil.test', csrf],
+    ['null', csrf],
   ])
     assert.equal(
       (
