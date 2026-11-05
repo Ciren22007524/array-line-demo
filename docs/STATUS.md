@@ -195,3 +195,11 @@ Cloudflare SSO 入口新增青綠 A／玻璃基板 SVG favicon，登入前後共
 
 依使用者回饋移除 A 字母與基板疊線，改為玻璃基板矩陣、中央感應格與右上定位點，保留青綠配色。
 僅替換 SVG 圖形，網站與認證行為不變。
+
+## 2026-11-05：從 UserInfo 取得 Email／姓名
+
+auth-service 已支援 client scope 管理。Array 保持請求 openid email profile，
+新增後端 UserInfo 呼叫並以已驗證 ID token 的 sub 核對回傳身分，再保存 Email／姓名。
+不保存或下發 access token；UserInfo 僅限 issuer 同源，請求失敗或身分不同拒絕登入。
+使用者需在「我的子系統」開放 email/profile，並登出再登入更新本站 session。
+驗證：14 組 Node 測試（含缺資料、身分錯置、上游失敗與跨來源拒絕），workerd + SQLite runtime 個人資料與登入登出通過。

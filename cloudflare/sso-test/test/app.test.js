@@ -62,6 +62,8 @@ function fixture() {
     down: false,
     badKey: false,
     tokenBody: null,
+    profile: { sub: 'usr_worker', email: 'worker@example.test', name: '<script>bad()</script>' },
+    profileStatus: 200,
   };
   const app = createApp(async (input, init) => {
     const url = new URL(input);
@@ -73,6 +75,7 @@ function fixture() {
         authorization_endpoint: issuer + '/oidc/auth',
         token_endpoint: issuer + '/oidc/token',
         jwks_uri: issuer + '/oidc/jwks',
+        userinfo_endpoint: state.userinfoEndpoint || issuer + '/oidc/me',
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
@@ -80,6 +83,10 @@ function fixture() {
         code_challenge_methods_supported: ['S256'],
       });
     if (url.pathname === '/oidc/jwks') return Response.json({ keys: [publicKey] });
+    if (url.pathname === '/oidc/me') {
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer backend-only-token');
+      return Response.json(state.profile, { status: state.profileStatus });
+    }
     assert.equal(url.href, issuer + '/oidc/token');
     state.exchange++;
     const params = new URLSearchParams(init.body);
@@ -95,8 +102,6 @@ function fixture() {
     const key = state.badKey ? (await generateKeyPair('RS256')).privateKey : keys.privateKey;
     const idToken = await new SignJWT({
       sub: 'usr_worker',
-      email: 'worker@example.test',
-      name: '<script>bad()</script>',
       nonce: state.nonce,
       iss: issuer,
       aud: 'array',
@@ -148,6 +153,8 @@ test('登入、後端換碼、簽章驗證、身分顯示與立即登出', async
   const cookie = cookies(callback);
   const me = await (await f.call('/api/me', { headers: { Cookie: cookie } })).json();
   assert.equal(me.user.sub, 'usr_worker');
+  assert.equal(me.user.email, 'worker@example.test');
+  assert.equal(me.user.name, '<script>bad()</script>');
   assert.ok(!JSON.stringify(me).includes('access_token'));
   assert.equal(callback.headers.get('Referrer-Policy'), 'no-referrer');
   const home = await f.call('/', { headers: { Cookie: cookie } });
@@ -269,4 +276,34 @@ test('錯誤 secret 被 token endpoint 拒絕，不建立 session 或洩漏憑�
   assert.ok(!(await result.text()).includes('wrong-secret'));
   assert.equal(f.state.exchange, 1);
   assert.ok(![...f.records.keys()].some((key) => key.startsWith('session:')));
+});
+
+test('UserInfo 必須符合 ID token sub，上游失敗不建立 session', async () => {
+  for (const [profile, status] of [
+    [{ sub: 'another-user', email: 'other@example.test' }, 200],
+    [{ email: 'missing-sub@example.test' }, 200],
+    [{ error: 'invalid_token' }, 401],
+    [{ error: 'unavailable' }, 503],
+  ]) {
+    const f = fixture(), login = await f.start();
+    f.state.profile = profile; f.state.profileStatus = status;
+    const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+    assert.equal(result.headers.get('Location'), '/?error=login_failed');
+    assert.ok(![...f.records.keys()].some(key => key.startsWith('session:')));
+  }
+});
+
+test('UserInfo 沒有 email/profile 時維持未提供，不捏造資料', async () => {
+  const f = fixture(), login = await f.start();
+  f.state.profile = { sub: 'usr_worker' };
+  const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+  const me = await (await f.call('/api/me', { headers: { Cookie: cookies(result) } })).json();
+  assert.equal(me.user.email, ''); assert.equal(me.user.name, '');
+});
+
+test('拒絕跨來源 UserInfo endpoint，避免 access token 外洩', async () => {
+  const f = fixture();
+  f.state.userinfoEndpoint = 'https://evil.test/me';
+  assert.equal((await f.call('/auth/login')).status, 503);
+  assert.equal(f.state.exchange, 0);
 });
