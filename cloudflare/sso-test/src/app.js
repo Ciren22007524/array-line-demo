@@ -77,7 +77,7 @@ export function createApp(fetcher = fetch) {
       new URL(issuer),
       await oauth.discoveryRequest(new URL(issuer), options),
     );
-    for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
+    for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint']) {
       const endpoint = new URL(result[key]);
       if (endpoint.origin !== issuer || endpoint.username || endpoint.password || endpoint.hash)
         throw new Error('invalid_provider');
@@ -188,14 +188,18 @@ export function createApp(fetcher = fetch) {
             claims.iat > Date.now() / 1000 + 30
           )
             throw new Error('invalid_claims');
+          const profile = await oauth.processUserInfoResponse(
+            as, client, claims.sub,
+            await oauth.userInfoRequest(as, client, tokens.access_token, options),
+          );
           const id = random(),
             csrf = random(),
             expires = Math.min(claims.exp, Math.floor(Date.now() / 1000) + 3600);
           await store('session:' + (await hash(id))).put({
             user: {
               sub: claims.sub,
-              email: typeof claims.email === 'string' ? claims.email : '',
-              name: typeof claims.name === 'string' ? claims.name : '',
+              email: typeof profile.email === 'string' ? profile.email : '',
+              name: typeof profile.name === 'string' ? profile.name : '',
             },
             csrf,
             expires,
