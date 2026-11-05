@@ -10,7 +10,7 @@ const config = JSON.parse(
 );
 function fixture() {
   let now = 0;
-  const env = { ...config.vars };
+  const env = { ...config.vars, SSO_CLIENT_ID: 'array', SSO_CLIENT_SECRET: 'rate-limit-test-secret' };
   for (const spec of config.ratelimits) {
     const counters = new Map();
     env[spec.name] = {
