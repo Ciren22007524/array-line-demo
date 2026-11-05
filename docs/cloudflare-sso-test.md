@@ -25,9 +25,9 @@ Node 是建置工具版本；線上程式執行於 Workers runtime。
 ## 網址與儲存
 
 - 正式網址：`https://array.cirenjhong.com`。
-- client id：`array`。
+- client id：auth-service 自助註冊回傳的 `client_id`。
 - callback：`https://array.cirenjhong.com/auth/callback`，不加尾斜線。
-- auth-service：`https://auth.cirenjhong.com`，必須已部署 auth-service PR #33 的 client 登記。
+- auth-service：`https://auth.cirenjhong.com`；在 `/register` 選擇「有後端」，登記上述 callback。
 - 設定以 Worker custom domain 綁定正式網址；需同一 Cloudflare 帳號具備該網域權限。
   若該 hostname 已綁其他服務，先確認現有用途；不要直接刪除既有 DNS／服務。
 - `workers.dev` 與 preview URL 不啟用，避免它們與已登記的正式 callback 不一致。
@@ -37,8 +37,18 @@ namespace 由 `new_sqlite_classes` migration 自動建立，不必另填 D1 Data
 SQLite-backed Durable Objects 可用於 Workers Free，仍受帳號配額限制。
 [Cloudflare 官方說明](https://developers.cloudflare.com/durable-objects/)
 
-不需要新增 Google Secret、client secret、MES_SERVICE_TOKEN 或 session 簽章 Secret。
-Google 登入仍由既有 auth-service 管理，Worker 使用已支援的 public client + S256 PKCE。
+在 **array-sso-test → Settings → Variables and Secrets** 設定：
+
+| 名稱 | 類型 | 值 |
+| --- | --- | --- |
+| `SSO_CLIENT_ID` | Variable | 註冊回傳的 client ID |
+| `SSO_CLIENT_SECRET` | Secret | 同次註冊回傳的 client secret |
+
+兩者必須屬於同一個後端 client，完成設定後重新部署。缺少 secret 回 503，不降級為 public client。
+`keep_vars: true` 保留後台變數；repo 不再寫死 `SSO_CLIENT_ID=array`，避免部署覆蓋註冊結果。
+不要把 secret 寫入 wrangler vars、前端、建置命令或 Git。
+Google 登入仍由 auth-service 管理；Worker 用 `client_secret_basic` 在後端交換 token，並保留 S256 PKCE。
+不需要新增 Google Secret、MES_SERVICE_TOKEN 或 session 簽章 Secret。
 沒有放寬 auth-service 的帳號白名單。
 
 ## 驗收
