@@ -1,6 +1,7 @@
 /** 純後端 OIDC 測試入口；瀏覽器只收到不透明 session，token 不下發。 */
 import * as oauth from 'oauth4webapi';
 import { protectEntry } from './rate-limit.js';
+import { favicon } from './favicon.js';
 
 const LOGIN_COOKIE = '__Host-array_sso_login';
 const SESSION_COOKIE = '__Host-array_sso_session';
@@ -39,7 +40,7 @@ function response(body, status = 200, type = 'text/html; charset=utf-8', extra =
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Content-Security-Policy':
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     ...extra,
   });
   return new Response(body, { status, headers });
@@ -53,7 +54,7 @@ function redirect(location, cookies = []) {
 }
 
 function page(user, csrf, error = false) {
-  return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARRAY · SSO 測試</title>
+  return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARRAY · SSO 測試</title><link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#183b3e,#0a1016 70%);color:#dfedf0;font:15px/1.8 system-ui,sans-serif;padding:24px}main{width:100%;max-width:560px;border:1px solid #30474e;border-radius:14px;background:#111d26;padding:38px}small{color:#71daca;letter-spacing:2px}h1{font-size:28px;line-height:1.4}p{color:#9ab2bf}a,button{display:block;text-align:center;width:100%;border:0;border-radius:5px;background:#71daca;color:#12322e;padding:13px;font:inherit;text-decoration:none;cursor:pointer}dl{background:#0a151e;padding:18px;border-radius:6px}dt{font-size:12px;color:#92a8b4}dd{margin:0 0 12px;overflow-wrap:anywhere}footer{margin-top:24px;font-size:12px;color:#7e98a6}.error{padding:12px;background:#47301e;color:#f5c780}input{display:none}</style></head><body><main>
 <small>ARRAY / SSO TEST</small><h1>${user ? '後端 SSO 登入成功' : '測試集中式 SSO 登入'}</h1>
 ${user ? '' : '<p>Cloudflare SSO 測試入口</p>'}
@@ -106,6 +107,10 @@ export function createApp(fetcher = fetch) {
       return json({ error: 'sso_configuration_error' }, 503);
     const limited = await protectEntry(request, env);
     if (limited) return limited;
+    if (url.pathname === '/favicon.svg' && ['GET', 'HEAD'].includes(request.method))
+      return response(request.method === 'HEAD' ? null : favicon, 200, 'image/svg+xml', {
+        'Cache-Control': 'public, max-age=86400',
+      });
     const client = { client_id: env.SSO_CLIENT_ID, id_token_signed_response_alg: 'RS256' };
     const callback = origin + '/auth/callback';
     const sessionId = readCookie(request, SESSION_COOKIE);
