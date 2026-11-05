@@ -180,3 +180,8 @@ Chromium 實測重現首頁 no-referrer 導致表單 POST Origin=null，被同�
 依使用者澄清還原登入前門面，登入後保留原標題、固定使用者 ID、Email／姓名（含未提供）、登出本站。
 只刪除登入後的獨立測試入口說明、token 驗證技術說明及頁尾；保留登出 Origin 修正。
 驗證登入前 HTML 與精簡前逐字相同（含錯誤狀態），11 組 Node 測試與 workerd runtime 測試通過。
+
+## 2026-11-05：入口文案微調
+
+依使用者指定將入口描述改為「Cloudflare SSO 測試入口」、按鈕改為「Auth-Service 登入」，
+移除 Token／HttpOnly 說明，保留原登出提示與其餘畫面及行為。
