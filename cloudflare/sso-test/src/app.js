@@ -102,6 +102,8 @@ export function createApp(fetcher = fetch) {
     } catch {
       return json({ error: 'sso_configuration_error' }, 503);
     }
+    if (typeof env.SSO_CLIENT_SECRET !== 'string' || !env.SSO_CLIENT_SECRET.trim())
+      return json({ error: 'sso_configuration_error' }, 503);
     const limited = await protectEntry(request, env);
     if (limited) return limited;
     const client = { client_id: env.SSO_CLIENT_ID, id_token_signed_response_alg: 'RS256' };
@@ -157,7 +159,7 @@ export function createApp(fetcher = fetch) {
           const tokenResponse = await oauth.authorizationCodeGrantRequest(
             as,
             client,
-            oauth.None(),
+            oauth.ClientSecretBasic(env.SSO_CLIENT_SECRET),
             params,
             callback,
             transaction.verifier,
