@@ -185,3 +185,8 @@ Chromium 實測重現首頁 no-referrer 導致表單 POST Origin=null，被同�
 
 依使用者指定將入口描述改為「Cloudflare SSO 測試入口」、按鈕改為「Auth-Service 登入」，
 移除 Token／HttpOnly 說明，保留原登出提示與其餘畫面及行為。
+
+## 2026-11-05：網站圖標
+
+Cloudflare SSO 入口新增青綠 A／玻璃基板 SVG favicon，登入前後共用。
+圖標同源提供、可快取，不讀取 session 或上游；CSP 僅增加同源圖片許可。
