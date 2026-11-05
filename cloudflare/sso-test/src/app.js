@@ -56,10 +56,10 @@ function page(user, csrf, error = false) {
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARRAY · SSO 測試</title>
 <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#183b3e,#0a1016 70%);color:#dfedf0;font:15px/1.8 system-ui,sans-serif;padding:24px}main{width:100%;max-width:560px;border:1px solid #30474e;border-radius:14px;background:#111d26;padding:38px}small{color:#71daca;letter-spacing:2px}h1{font-size:28px;line-height:1.4}p{color:#9ab2bf}a,button{display:block;text-align:center;width:100%;border:0;border-radius:5px;background:#71daca;color:#12322e;padding:13px;font:inherit;text-decoration:none;cursor:pointer}dl{background:#0a151e;padding:18px;border-radius:6px}dt{font-size:12px;color:#92a8b4}dd{margin:0 0 12px;overflow-wrap:anywhere}footer{margin-top:24px;font-size:12px;color:#7e98a6}.error{padding:12px;background:#47301e;color:#f5c780}input{display:none}</style></head><body><main>
 <small>ARRAY / SSO TEST</small><h1>${user ? '後端 SSO 登入成功' : '測試集中式 SSO 登入'}</h1>
-${user ? '' : '<p>獨立的 Cloudflare Worker 測試入口，不會啟動 MES 或流片模擬。</p>'}
+${user ? '' : '<p>Cloudflare SSO 測試入口</p>'}
 ${error ? '<p class="error" role="alert">登入未完成或已逾時，請重新登入。若持續失敗，請確認 auth-service 設定與 client 登記已部署。</p>' : ''}
-${user ? `<dl><dt>固定使用者 ID</dt><dd>${escape(user.sub)}</dd><dt>Email</dt><dd>${escape(user.email || '未提供')}</dd><dt>姓名</dt><dd>${escape(user.name || '未提供')}</dd></dl><form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button type="submit">登出本站</button></form>` : '<a href="/auth/login">使用 SSO 登入 →</a>'}
-${user ? '' : '<footer>Token 僅在後端處理 · HttpOnly session cookie<br>登出本站會撤銷本站 session，保留集中式 SSO 與 Google 登入。</footer>'}</main></body></html>`;
+${user ? `<dl><dt>固定使用者 ID</dt><dd>${escape(user.sub)}</dd><dt>Email</dt><dd>${escape(user.email || '未提供')}</dd><dt>姓名</dt><dd>${escape(user.name || '未提供')}</dd></dl><form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button type="submit">登出本站</button></form>` : '<a href="/auth/login">Auth-Service 登入 →</a>'}
+${user ? '' : '<footer>登出本站會撤銷本站 session，保留集中式 SSO 與 Google 登入。</footer>'}</main></body></html>`;
 }
 
 export function createApp(fetcher = fetch) {
