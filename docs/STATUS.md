@@ -165,3 +165,12 @@ SQLite 與 sensor 監控展示均已完成；以下為接入真實設備前需�
 
 驗證：11 組 Node 測試、workerd + SQLite Durable Object 登入／登出／限流測試及 Wrangler dry-run 打包通過。
 測試涵蓋 Basic 認證、錯誤與缺少 secret，未讀取正式 secret。
+
+## 2026-11-05：瀏覽器登出 Origin 修正
+
+Chromium 實測重現首頁 no-referrer 導致表單 POST Origin=null，被同源檢查拒絕。
+首頁改為 same-origin，跨站仍不送 Referer；回呼與其餘回應保留 no-referrer。
+保留嚴格 Origin 與 CSRF 驗證，不接受 null Origin。
+驗證：Chromium 實際點擊登出、11 組 Node 測試、workerd + SQLite runtime 測試。
+
+依使用者要求精簡首頁，只顯示登入狀態、實際取得的使用者資料與操作；移除技術說明及缺漏欄位。
