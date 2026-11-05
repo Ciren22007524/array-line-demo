@@ -55,12 +55,17 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
                 authorization_endpoint: issuer + '/authorize',
                 token_endpoint: issuer + '/token',
                 jwks_uri: issuer + '/jwks',
+                userinfo_endpoint: issuer + '/me',
                 response_types_supported: ['code'],
                 subject_types_supported: ['public'],
                 id_token_signing_alg_values_supported: ['RS256'],
                 code_challenge_methods_supported: ['S256'],
               });
             if (url.pathname === '/jwks') return Response.json({ keys: [pub] });
+            if (url.pathname === '/me') {
+              assert.equal(req.headers.get('authorization'), 'Bearer runtime-only');
+              return Response.json({ sub: 'usr_runtime', email: 'runtime@example.test', name: 'Runtime User' });
+            }
             assert.equal(url.href, issuer + '/token');
             assert.equal(req.headers.get('authorization'), 'Basic ' + btoa('array:runtime%2Dsecret'));
             const body = await req.formData();
@@ -108,7 +113,10 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
       .join('; ');
     const me = await dispatch(origin + '/api/me', { headers: { Cookie: session } });
     assert.equal(me.status, 200);
-    assert.equal((await me.json()).user.sub, 'usr_runtime');
+    const identity = await me.json();
+    assert.equal(identity.user.sub, 'usr_runtime');
+    assert.equal(identity.user.email, 'runtime@example.test');
+    assert.equal(identity.user.name, 'Runtime User');
     const replay = await dispatch(callback, { headers: { Cookie: cookie } });
     assert.equal(replay.headers.get('Location'), '/?error=login_failed');
     const page = await (await dispatch(origin, { headers: { Cookie: session } })).text();
