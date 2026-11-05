@@ -174,3 +174,9 @@ Chromium 實測重現首頁 no-referrer 導致表單 POST Origin=null，被同�
 驗證：Chromium 實際點擊登出、11 組 Node 測試、workerd + SQLite runtime 測試。
 
 依使用者要求精簡首頁，只顯示登入狀態、實際取得的使用者資料與操作；移除技術說明及缺漏欄位。
+
+## 2026-11-05：修正文字精簡範圍
+
+依使用者澄清還原登入前門面，登入後保留原標題、固定使用者 ID、Email／姓名（含未提供）、登出本站。
+只刪除登入後的獨立測試入口說明、token 驗證技術說明及頁尾；保留登出 Origin 修正。
+驗證登入前 HTML 與精簡前逐字相同（含錯誤狀態），11 組 Node 測試與 workerd runtime 測試通過。
