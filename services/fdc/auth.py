@@ -27,7 +27,8 @@ def digest(value):
 
 
 class SSO:
-    def __init__(self, database, issuer, client_id, origin, insecure_local=False, clock=time.time):
+    def __init__(self, database, issuer, client_id, origin, insecure_local=False, clock=time.time,
+                 *, client_secret=''):
         self.clock = clock
         self.issuer = issuer.rstrip('/')
         self.origin = origin.rstrip('/')
@@ -42,6 +43,9 @@ class SSO:
                 raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
         if not client_id or len(client_id) > 128:
             raise ValueError('SSO client id required')
+        if not isinstance(client_secret, str) or not client_secret.strip():
+            raise ValueError('SSO client secret required')
+        self.client_secret = client_secret
         self.cookie_name = '__Host-array_session' if self.secure else 'array_dev_session'
         self.transaction_cookie = '__Host-array_login' if self.secure else 'array_dev_login'
         self.lock = threading.RLock()
@@ -51,6 +55,8 @@ class SSO:
         self.db.execute('PRAGMA synchronous=FULL')
         self.db.execute('CREATE TABLE IF NOT EXISTS login (id TEXT PRIMARY KEY, state TEXT, nonce TEXT, verifier TEXT, expires REAL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, identity TEXT, csrf TEXT, token TEXT, expires REAL)')
+        # Older builds stored tokens; no current operation needs to retain them.
+        self.db.execute('UPDATE sessions SET token=NULL WHERE token IS NOT NULL')
         self.db.commit()
         self.metadata = None
         self.metadata_until = 0
@@ -61,8 +67,9 @@ class SSO:
     def from_env(cls, database):
         # 未設定時拒絕啟動，不以展示模式略過登入。
         return cls(database, os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
-                   os.environ.get('SSO_CLIENT_ID', 'array'), os.environ.get('APP_ORIGIN', ''),
-                   os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
+                   os.environ.get('SSO_CLIENT_ID', ''), os.environ.get('APP_ORIGIN', ''),
+                   os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1',
+                   client_secret=os.environ.get('SSO_CLIENT_SECRET', ''))
 
     def cookie(self, name, value, seconds):
         return f'{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax' + ('; Secure' if self.secure else '')
@@ -88,13 +95,13 @@ class SSO:
             result = response.json()
             if result.get('issuer') != self.issuer:
                 raise AuthenticationError('issuer_mismatch')
-            for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri'):
+            for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint'):
                 endpoint = urlsplit(result.get(name, ''))
                 if (endpoint.scheme, endpoint.netloc) != (urlsplit(self.issuer).scheme, urlsplit(self.issuer).netloc) or endpoint.fragment or endpoint.username or endpoint.password:
                     raise AuthenticationError('invalid_provider_endpoint')
             if ('S256' not in result.get('code_challenge_methods_supported', [])
                     or 'RS256' not in result.get('id_token_signing_alg_values_supported', [])
-                    or 'none' not in result.get('token_endpoint_auth_methods_supported', [])):
+                    or 'client_secret_basic' not in result.get('token_endpoint_auth_methods_supported', [])):
                 raise AuthenticationError('unsupported_provider')
             self.metadata, self.metadata_until = result, self.clock() + 300
             return result
@@ -113,8 +120,9 @@ class SSO:
     def begin(self, cookie_header):
         metadata = self.provider()
         transaction, state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
-        client = OAuth2Session(self.client_id, redirect_uri=self.redirect_uri, scope='openid email profile',
-                               code_challenge_method='S256', token_endpoint_auth_method='none')
+        client = OAuth2Session(self.client_id, self.client_secret, redirect_uri=self.redirect_uri,
+                               scope='openid email profile', code_challenge_method='S256',
+                               token_endpoint_auth_method='client_secret_basic')
         url, _ = client.create_authorization_url(metadata['authorization_endpoint'], state=state,
                                                  nonce=nonce, code_verifier=verifier)
         old = self.read_cookie(cookie_header, self.transaction_cookie)
@@ -137,8 +145,8 @@ class SSO:
                 or ('iss' in params and params['iss'] != self.issuer)
                 or not isinstance(params.get('code'), str) or not params['code'] or len(params['code']) > 4096):
             raise AuthenticationError('invalid_login_transaction')
-        client = OAuth2Session(self.client_id, redirect_uri=self.redirect_uri,
-                               token_endpoint_auth_method='none', default_timeout=8)
+        client = OAuth2Session(self.client_id, self.client_secret, redirect_uri=self.redirect_uri,
+                               token_endpoint_auth_method='client_secret_basic', default_timeout=8)
         token = client.fetch_token(self.provider()['token_endpoint'], code=params['code'],
                                    code_verifier=row[2], grant_type='authorization_code', allow_redirects=False)
         if not isinstance(token.get('id_token'), str) or not isinstance(token.get('access_token'), str):
@@ -160,15 +168,23 @@ class SSO:
         if (not isinstance(claims.get('sub'), str) or not claims['sub']
                 or claims['iat'] > self.clock() + 30 or claims['exp'] <= self.clock()):
             raise AuthenticationError('invalid_identity')
-        identity = {'sub': claims['sub'], 'email': claims.get('email') if isinstance(claims.get('email'), str) else '',
-                    'name': claims.get('name') if isinstance(claims.get('name'), str) else ''}
+        response = requests.get(self.provider()['userinfo_endpoint'], timeout=8, allow_redirects=False,
+                                headers={'Authorization': 'Bearer ' + token['access_token']})
+        if response.status_code != 200:
+            raise AuthenticationError('userinfo_unavailable')
+        profile = response.json()
+        if (not isinstance(profile, dict) or not isinstance(profile.get('sub'), str)
+                or profile['sub'] != claims['sub']):
+            raise AuthenticationError('userinfo_subject_mismatch')
+        identity = {'sub': claims['sub'], 'email': profile.get('email') if isinstance(profile.get('email'), str) else '',
+                    'name': profile.get('name') if isinstance(profile.get('name'), str) else ''}
         session, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         expires = min(claims['exp'], self.clock() + 3600)
         old = self.read_cookie(cookie_header, self.cookie_name)
         with self.lock, self.db:
             self.db.execute('DELETE FROM sessions WHERE id=?', (digest(old),))
             self.db.execute('INSERT INTO sessions VALUES(?,?,?,?,?)',
-                            (digest(session), json.dumps(identity), csrf, json.dumps(token), expires))
+                            (digest(session), json.dumps(identity), csrf, None, expires))
         return [self.cookie(self.cookie_name, session, int(expires - self.clock())),
                 self.cookie(self.transaction_cookie, '', 0)]
 

@@ -1,6 +1,6 @@
 # 專案進度
 
-更新日期：2026-11-04
+更新日期：2026-11-06
 
 ## 已完成
 
@@ -13,7 +13,7 @@
 
 ## 進行中
 
-- 後端 SSO 程式與隔離驗證完成；正式部署／Google 登入驗收待完成。
+- SSO Worker 與完整主程式均已接入後端 Basic + PKCE、UserInfo；主程式本機整合完成，容器部署位置待定。
 - 機台圖像與整線改版暫緩；使用者要求先完成 SSO。
 
 ## SSO Worker 入口限流（2026-11-04）
@@ -149,7 +149,7 @@ SQLite 與 sensor 監控展示均已完成；以下為接入真實設備前需�
 | 量測與超限規格 | 展示溫度 20–30°C，邊界合格，可設定 | 真實量測名稱、單位、配方上下限、設備安全連鎖與放行權限 |
 | 超限後處置 | 展示自動 hold、人工填原因 release 已完成 | 正式環境的角色、複判證據與原設備故障復歸程序 |
 | 履歷封存與保留 | 持續保存，已有一致性備份說明 | 保留期限、封存目的地與可否刪除；定案前維持不自動刪除 |
-| 身分驗證、拆批與重工 | 目前 demo 明確不支援 | 是否納入後續里程碑；本階段不視為 SQLite 缺陷 |
+| 角色分級、拆批與重工 | SSO 已整合；細分角色、拆批與重工尚未實作 | 是否納入後續里程碑；本階段不視為 SQLite 缺陷 |
 | 多機部署 | 目前限定單機本機 SQLite | 只有確認需要多機部署時，才評估服務型資料庫 |
 
 展示閉環已完成。真實製程量測值、sensor 拓樸與接入、正式保留政策及身分權限需另行定案。
@@ -203,3 +203,21 @@ auth-service 已支援 client scope 管理。Array 保持請求 openid email pro
 不保存或下發 access token；UserInfo 僅限 issuer 同源，請求失敗或身分不同拒絕登入。
 使用者需在「我的子系統」開放 email/profile，並登出再登入更新本站 session。
 驗證：14 組 Node 測試（含缺資料、身分錯置、上游失敗與跨來源拒絕），workerd + SQLite runtime 個人資料與登入登出通過。
+
+## 2026-11-06：主程式 SSO 與人工操作履歷整合
+
+依使用者同意繼續，將 Python 主程式升級為目前 auth-service 自助註冊的 confidential client，
+必填 SSO_CLIENT_ID／SSO_CLIENT_SECRET，Basic + PKCE 換碼後驗證 ID token 並呼叫同源 UserInfo。
+僅保存 user／session；啟動時清空舊 token 欄位，不讀取正式機密。Compose 與 .env.example 已同步。
+
+登入後回到流片監控、顯示姓名與 Email／sub。所有 API 與人工操作維持 session／Origin／CSRF 保護；
+首頁 referrer policy 改 same-origin，避免瀏覽器送出 null Origin，回呼仍保留 no-referrer。
+人工命令事件加入 lotId，主畫面事件履歷顯示 actor；MES 建批與人工放行使用登入 sub，
+自動 FDC hold／模擬過站保留服務身分。瀏覽器不能以 actor／user 欄位覆蓋身分。
+
+驗證：19 個 SSO 測試、13 個監控回歸與真實 Java + Python + RSA OIDC HTTP 整合通過。
+新增 Main app SSO GitHub Actions，涵蓋上述整合及 MES／SQLite 回歸；本機另有 12 個 MES API、5 個 SQLite 持久化測試通過。
+Chromium 實際登入、個人資料、建批、流片、超限 HOLD、人工 RELEASE、履歷身分、390px 與登出通過。
+
+本次不修改 Cloudflare SSO Worker、正式 auth-service 或 DNS，不表示主程式已上線。
+下一個必要決策為主程式容器／持久磁碟的部署平台；未選平台前維持本機整合，不改寫 Java／Python 到 Workers。
