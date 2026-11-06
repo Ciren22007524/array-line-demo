@@ -12,16 +12,16 @@ Node 填 `22.22.0`，Build command `npm run build`、Deploy command `npm run dep
 ## 開發與驗證
 
 需求：完整 Java 25 JDK（含 `javac`）；HTTP smoke test 使用 Python 3 標準函式庫。
-使用 SQLite JDBC，不需 Maven、Gradle、獨立資料庫服務或密鑰。
-執行前先依 [SSO 設定](docs/sso.md) 安裝依賴、設定 APP_ORIGIN，並由秘密管理注入至少 32 字元的 MES_SERVICE_TOKEN。
+使用 SQLite JDBC，不需 Maven、Gradle 或獨立資料庫服務。
+執行前先依 [SSO 設定](docs/sso.md) 安裝依賴，設定 APP_ORIGIN、註冊的 SSO_CLIENT_ID／SSO_CLIENT_SECRET，
+並由秘密管理注入至少 32 字元的 MES_SERVICE_TOKEN。
 MES、監控與 API 測試須使用同一個內部 token；Compose 參考 `.env.example`。
 首次啟動或 Docker build 前先執行 `python3 scripts/fetch_deps.py`，下載並校驗固定版本驅動。
 
-本次雲端工作區已在 `/workspace/tools/java25` 安裝 Temurin 25.0.5。
-在此工作區使用原生模式前，先於目前 shell 設定：
+使用原生模式前，先於目前 shell 設定 JDK 路徑：
 
 ```sh
-export JAVA_HOME=/workspace/tools/java25
+export JAVA_HOME=/path/to/jdk25
 export PATH="$JAVA_HOME/bin:$PATH"
 java -version
 javac -version
@@ -77,7 +77,7 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | 已實作健康檢查、批次、片號、過站、hold／release 與履歷。 |
-| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+ 標準函式庫）。 |
+| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Authlib／requests）。 |
 | `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
 | `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
 | `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |
