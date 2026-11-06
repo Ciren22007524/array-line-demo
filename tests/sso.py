@@ -32,6 +32,11 @@ class Provider:
         self.codes = {}
         self.exchanges = []
         self.down = False
+        self.profile = {'sub': 'usr_test', 'email': 'test@example.test', 'name': 'Test Engineer'}
+        self.profile_status = 200
+        self.userinfo_url = None
+        self.client_secret = 'local-client-secret'
+        self.basic_auth = []
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -46,6 +51,10 @@ class Provider:
             def do_GET(self):
                 if owner.down:
                     return self.send_json(503, {})
+                if self.path == '/userinfo':
+                    if self.headers.get('Authorization') != 'Bearer server-only-access-token':
+                        return self.send_json(401, {'error': 'invalid_token'})
+                    return self.send_json(owner.profile_status, owner.profile)
                 if self.path == '/jwks':
                     return self.send_json(200, {'keys': [owner.key.as_dict()]})
                 if self.path.startswith('/authorize?'):
@@ -58,21 +67,26 @@ class Provider:
                     return
                 self.send_json(200, {'issuer': owner.issuer, 'authorization_endpoint': owner.issuer+'/authorize',
                                     'token_endpoint': owner.issuer+'/token', 'jwks_uri': owner.issuer+'/jwks',
+                                    'userinfo_endpoint': owner.userinfo_url or owner.issuer+'/userinfo',
                                     'code_challenge_methods_supported': ['S256'],
                                     'id_token_signing_alg_values_supported': ['RS256'],
-                                    'token_endpoint_auth_methods_supported': ['none']})
+                                    'token_endpoint_auth_methods_supported': ['client_secret_basic']})
 
             def do_POST(self):
                 body = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
                 owner.exchanges.append(body)
+                basic = self.headers.get('Authorization', '')
+                owner.basic_auth.append(basic)
+                if basic != 'Basic ' + base64.b64encode(('array:' + owner.client_secret).encode()).decode():
+                    return self.send_json(401, {'error': 'invalid_client'})
                 auth = owner.codes.pop(body.get('code', [''])[0], None)
                 verifier = body.get('code_verifier', [''])[0]
                 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
-                if not auth or challenge != auth['code_challenge'][0] or body.get('redirect_uri') != auth['redirect_uri'] or body.get('client_id') != ['array']:
+                if not auth or challenge != auth['code_challenge'][0] or body.get('redirect_uri') != auth['redirect_uri']:
                     return self.send_json(400, {'error': 'invalid_grant'})
                 now = int(time.time())
                 claims = {'iss': owner.issuer, 'sub': 'usr_test', 'aud': 'array', 'iat': now, 'exp': now+900,
-                          'nonce': auth['nonce'][0], 'email': 'test@example.test', **owner.claims}
+                          'nonce': auth['nonce'][0], **owner.claims}
                 token = jwt.encode({'alg': 'RS256', 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
                 self.send_json(200, {'access_token': 'server-only-access-token', 'id_token': token,
                                      'token_type': 'Bearer', 'expires_in': 900})
@@ -103,7 +117,7 @@ class SSOTest(unittest.TestCase):
         self.provider = Provider()
         self.addCleanup(self.provider.close)
         self.database = str(Path(self.temp.name)/'auth.sqlite')
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True)
+        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret)
         self.addCleanup(lambda: self.auth.close())
 
     def login(self):
@@ -113,7 +127,8 @@ class SSOTest(unittest.TestCase):
     def test_success_pkce_tokens_never_enter_browser_session_response(self):
         cookies = self.login()
         session = self.auth.session(cookies[0])
-        self.assertEqual(session['user']['sub'], 'usr_test')
+        self.assertEqual(session['user'], self.provider.profile)
+        self.assertIsNone(self.auth.db.execute('SELECT token FROM sessions').fetchone()[0])
         self.assertNotIn('access_token', json.dumps(session))
         self.assertNotIn('id_token', json.dumps(session))
         self.assertNotIn('server-only-access-token', str(cookies))
@@ -199,7 +214,7 @@ class SSOTest(unittest.TestCase):
     def test_session_expiry_logout_and_restart(self):
         cookie = self.login()[0]
         self.auth.close()
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True)
+        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret)
         self.assertIsNotNone(self.auth.session(cookie))
         self.auth.logout(cookie)
         self.assertIsNone(self.auth.session(cookie))
@@ -216,7 +231,7 @@ class SSOTest(unittest.TestCase):
         self.assertIsNotNone(self.auth.session(new))
 
     def test_production_cookie_https_and_configuration_validation(self):
-        other = SSO(str(Path(self.temp.name)/'prod.sqlite'), 'https://auth.cirenjhong.com', 'array', 'https://array.cirenjhong.com')
+        other = SSO(str(Path(self.temp.name)/'prod.sqlite'), 'https://auth.cirenjhong.com', 'array', 'https://array.cirenjhong.com', client_secret=self.provider.client_secret)
         self.addCleanup(other.close)
         self.assertEqual(other.redirect_uri, 'https://array.cirenjhong.com/auth/callback')
         cookie = other.cookie(other.cookie_name, 'opaque', 900)
@@ -226,6 +241,46 @@ class SSOTest(unittest.TestCase):
         for origin in ('http://array.cirenjhong.com', 'https://array.cirenjhong.com/evil', 'https://a:b@array.cirenjhong.com'):
             with self.subTest(origin=origin), self.assertRaises(ValueError):
                 SSO(':memory:', 'https://auth.cirenjhong.com', 'array', origin)
+
+    def test_required_client_secret_and_wrong_secret_rejected(self):
+        for secret in ('', '   ', None):
+            with self.subTest(secret=secret), self.assertRaises(ValueError):
+                SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True,
+                    client_secret=secret)
+        self.auth.client_secret = 'wrong-secret'
+        with self.assertRaises(Exception):
+            self.login()
+        self.assertEqual(self.auth.db.execute('SELECT count(*) FROM sessions').fetchone()[0], 0)
+
+    def test_userinfo_subject_and_failure_rejected(self):
+        for profile, status in [({'sub': 'another-user'}, 200), ({'email': 'missing-sub'}, 200),
+                                ({}, 401), ({}, 503), ([], 200)]:
+            with self.subTest(profile=profile, status=status), self.assertRaises(AuthenticationError):
+                self.provider.profile, self.provider.profile_status = profile, status
+                self.login()
+        self.assertEqual(self.auth.db.execute('SELECT count(*) FROM sessions').fetchone()[0], 0)
+
+    def test_userinfo_missing_profile_keeps_empty_fields(self):
+        self.provider.profile = {'sub': 'usr_test'}
+        self.provider.claims = {'email': 'not-granted@example.test', 'name': 'Not Granted'}
+        self.assertEqual(self.auth.session(self.login()[0])['user'],
+                         {'sub': 'usr_test', 'email': '', 'name': ''})
+
+    def test_userinfo_cannot_send_tokens_to_other_origin(self):
+        self.provider.userinfo_url = 'https://evil.test/userinfo'
+        with self.assertRaises(AuthenticationError):
+            self.auth.begin(None)
+        self.assertEqual(self.provider.exchanges, [])
+
+    def test_legacy_stored_tokens_removed_on_restart(self):
+        cookie = self.login()[0]
+        with self.auth.db:
+            self.auth.db.execute("UPDATE sessions SET token='old-access-token'")
+        self.auth.close()
+        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True,
+                        client_secret=self.provider.client_secret)
+        self.assertIsNone(self.auth.db.execute('SELECT token FROM sessions').fetchone()[0])
+        self.assertEqual(self.auth.session(cookie)['user']['sub'], 'usr_test')
 
     def test_http_api_requires_session_and_post_requires_csrf_and_origin(self):
         class FakeMonitor:
@@ -244,7 +299,7 @@ class SSOTest(unittest.TestCase):
             opener.open(base+'/api/state')
         self.assertEqual(error.exception.code, 401)
         with opener.open(base+'/login') as response:
-            self.assertIn('SSO', response.read().decode())
+            self.assertIn('Auth-Service 登入', response.read().decode())
         cookie = self.login()[0].split(';')[0]
         session = self.auth.session(cookie)
         for origin, csrf in [(base, ''), ('https://evil.test', session['csrfToken'])]:

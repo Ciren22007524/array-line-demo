@@ -108,6 +108,7 @@ function render() {
 }
 
 function eventDetail(e) {
+  if (e.kind === 'OPERATOR_COMMAND') return `${({new:'建立批次',start:'開始流片',pause:'暫停流片',release:'複判放行',settings:'修改門檻',fault:'模擬故障'}[e.command] || e.command)} · ${e.actor}`;
   if (e.kind === 'SENSOR') return `${e.sensorId} ${e.edge === 'ON' ? '感應有片' : '感應離片'} · ${e.edge}`;
   if (e.kind === 'MEASUREMENT') return `展示溫度 ${fixed(e.value)} ${e.unit}`;
   if (e.kind === 'ALARM') return e.message;
@@ -145,7 +146,8 @@ clock(); setInterval(clock,1000);
 async function initialize() {
   try {
     loginSession = await request('/api/auth/session');
-    $('signed-in-user').textContent = loginSession.user.email || loginSession.user.sub;
+    $('signed-in-user').textContent = loginSession.user.name || loginSession.user.email || loginSession.user.sub;
+    $('signed-in-user').title = [loginSession.user.email, loginSession.user.sub].filter(Boolean).join(' · ');
     poll();
   } catch(error) { notify('登入服務暫時無法使用，請重新整理。', true); }
 }
