@@ -1,4 +1,4 @@
-"""Local synthetic equipment/FDC monitor and same-origin dashboard, stdlib only."""
+"""SSO-protected synthetic equipment/FDC monitor and same-origin dashboard."""
 
 import argparse
 from copy import deepcopy
@@ -119,7 +119,7 @@ class Monitor:
             if status == 404:
                 status, lot = self.mes.request('/lots', {
                     'lotId': run['lotId'], 'waferIds': ','.join(w['id'] for w in run['wafers']),
-                    'route': 'DEMO-SENSOR', 'actor': 'demo-simulator',
+                    'route': 'DEMO-SENSOR', 'actor': mes.get('createActor', 'demo-simulator'),
                 })
                 if status == 409:
                     status, lot = self.mes.request(path)
@@ -146,7 +146,8 @@ class Monitor:
                 if status != 200:
                     raise RuntimeError(f'MES {action}: HTTP {status}; 將重新核對狀態')
                 mes['actual'] = lot['status']
-                self.event('MES_' + action.upper(), lotId=run['lotId'], status=lot['status'])
+                self.event('MES_' + action.upper(), lotId=run['lotId'], status=lot['status'],
+                           actor=fields['actor'])
                 if action == 'release':
                     mes['releaseRequested'] = False
             if mes['actual'] != desired:
@@ -195,7 +196,10 @@ class Monitor:
             try:
                 self._command(name, payload)
                 if actor:
-                    self.event('OPERATOR_COMMAND', command=name, actor=actor)
+                    self.event('OPERATOR_COMMAND', command=name, actor=actor,
+                               lotId=self.state['run']['lotId'] if self.state['run'] else None)
+                    if name == 'new':
+                        self.state['mes']['createActor'] = actor
                     if name == 'release':
                         self.state['mes']['releaseActor'] = actor
                 self.save()
@@ -350,18 +354,19 @@ def handler(monitor, auth):
                 self.redirect('/login')
                 return
             allowed = {'/': 'index.html', '/login': 'login.html', '/login.js': 'login.js',
-                       '/app.js': 'app.js', '/style.css': 'style.css'}
+                       '/app.js': 'app.js', '/style.css': 'style.css', '/favicon.svg': 'favicon.svg'}
             if path not in allowed:
                 self.reply(404, {'error': 'not_found'})
                 return
             data = (ROOT / 'apps/equipment-monitor' / allowed[path]).read_bytes()
             self.send_response(200)
             self.send_header('Content-Type', 'text/javascript; charset=utf-8' if path.endswith('.js') else
-                             'text/css; charset=utf-8' if path.endswith('.css') else 'text/html; charset=utf-8')
+                             'text/css; charset=utf-8' if path.endswith('.css') else
+                             'image/svg+xml' if path.endswith('.svg') else 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-cache')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Referrer-Policy', 'same-origin')
             self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
