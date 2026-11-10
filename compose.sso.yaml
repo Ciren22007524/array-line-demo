@@ -1,0 +1,21 @@
+services:
+  sso-test:
+    build:
+      context: .
+      dockerfile: services/fdc/Dockerfile
+    entrypoint: ["python3", "services/fdc/sso_test.py", "--host", "0.0.0.0", "--auth-database", "/data/auth.sqlite"]
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set the public HTTPS origin}
+      SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
+      SSO_CLIENT_ID: ${SSO_CLIENT_ID:?Set the registered backend client ID}
+      SSO_CLIENT_SECRET: ${SSO_CLIENT_SECRET:?Set the backend client secret}
+    volumes:
+      - sso-test-data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+volumes:
+  sso-test-data:

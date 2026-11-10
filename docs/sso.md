@@ -2,6 +2,7 @@
 
 主程式為 Python 監控後端、Java 25 MES 與單機 SQLite；Cloudflare SSO Worker 是獨立測試入口。
 兩者使用同一份標準 OIDC 契約，但不共用 session 或資料庫。
+若只要 Python 串接與目前 SSO 卡片，見 [Python SSO 測試入口](python-sso-test.md)，可直接重用本模組而不啟動 MES。
 主程式的正式部署位置尚待定案，這次未替換線上的 SSO Worker。
 
 ## 註冊與設定

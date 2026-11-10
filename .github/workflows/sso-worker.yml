@@ -1,10 +1,10 @@
 name: SSO Worker
 on:
   pull_request:
-    paths: ['cloudflare/sso-test/**', 'package.json', 'package-lock.json', '.github/workflows/sso-worker.yml']
+    paths: ['cloudflare/sso-test/**', 'apps/sso-test/**', 'package.json', 'package-lock.json', '.github/workflows/sso-worker.yml']
   push:
     branches: [main]
-    paths: ['cloudflare/sso-test/**', 'package.json', 'package-lock.json', '.github/workflows/sso-worker.yml']
+    paths: ['cloudflare/sso-test/**', 'apps/sso-test/**', 'package.json', 'package-lock.json', '.github/workflows/sso-worker.yml']
 permissions:
   contents: read
 concurrency:
