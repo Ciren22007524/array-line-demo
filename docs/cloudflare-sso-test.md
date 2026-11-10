@@ -61,9 +61,25 @@ Google 登入仍由 auth-service 管理；Worker 用 `client_secret_basic` 在�
 5. 開啟 `/api/me`：只回使用者與 session 效期，不回傳 access token 或 ID token。
 6. 按「登出本站」；再開啟 `/api/me`，應回 401。重新登入可能沿用 SSO／Google 登入狀態。
 
-若登入失敗，首頁只顯示固定訊息。先確認 auth-service discovery／JWKS、client 登記、
-正式網域與 callback 一致，以及允許的 Google 帳號。不要將 token、Cookie 或私鑰貼到對話。
-本次不讀寫正式 Secrets 或 auth-service D1；真正 Google 登入須於部署後由使用者驗收。
+若登入失敗，新版首頁顯示固定處理建議與 `SSO_…` 錯誤碼，不輸出上游原始描述、Cookie 或 token。
+原本 `error=login_failed` 的舊網址只能顯示一般錯誤；部署後請重新按登入，取得這次失敗的代碼。
+
+| 錯誤碼 | 檢查方式 |
+| --- | --- |
+| `SSO_TRANSACTION_MISSING`／`SSO_TRANSACTION_EXPIRED` | 從 Array 首頁重新登入，確認 Cookie 可用；不要重整舊 callback 或同時開多個登入流程 |
+| `SSO_TOKEN_CLIENT` | 在 auth-service「我的子系統」核對 client ID、啟用狀態、後端模式；secret 若輪替，更新 **array-sso-test** 的 `SSO_CLIENT_SECRET` 並部署 |
+| `SSO_AUTHORIZATION_SCOPE` | 該 client 必須允許 `openid email profile`；修改後重新登入 |
+| `SSO_AUTHORIZATION_DENIED` | 確認 Google 帳號與子系統可用，不代表必須重註冊 |
+| `SSO_TOKEN_403`／`SSO_USERINFO_403` | 分別是換碼或 UserInfo 收到 HTTP 403；查看 auth-service／Cloudflare 安全事件，不能只憑代碼斷定 WAF |
+| `SSO_USERINFO_401` | auth-service 拒絕此 access token，核對其部署與 UserInfo 契約 |
+| `SSO_SIGNATURE`／`SSO_TOKEN_VALIDATION`／`SSO_USERINFO_VALIDATION` | 簽章／登入回應／使用者身分驗證失敗；保留驗證，不略過檢查，交由管理者查核 |
+| `SSO_BUSY`／`SSO_TOKEN_503`／`SSO_USERINFO_503` | 上游限流或服務不可用，稍候重試；不要連續重新登入 |
+| `SSO_PROVIDER`／`SSO_TOKEN_REQUEST`／`SSO_USERINFO_REQUEST` | discovery 或上游連線失敗；核對端點、DNS、TLS 與部署狀態 |
+| `SSO_SESSION` | 本站登入狀態儲存失敗，確認 Durable Object bindings 與部署 |
+
+請只提供錯誤碼與發生步驟，不要分享 callback 完整網址、token、Cookie、client secret 或私鑰。
+本頁錯誤碼為排查提示，不用於任何登入或授權判斷；任意偽造的原因只顯示一般錯誤。
+正式根因仍須依新的登入結果與 auth-service 的部署紀錄確認，不以隔離測試代替真實 Google 驗收。
 
 ## 行為與邊界
 
