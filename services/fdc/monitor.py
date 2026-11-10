@@ -382,11 +382,28 @@ def handler(monitor, auth):
                 self.reply(403, {'error': 'origin_not_allowed'})
                 return
             import secrets
-            if not secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), session['csrfToken']):
+            is_logout = urlsplit(self.path).path == '/auth/logout'
+            form_logout = is_logout and self.headers.get('Content-Type', '').split(';')[0] == 'application/x-www-form-urlencoded'
+            csrf = self.headers.get('X-CSRF-Token', '')
+            if form_logout:
+                try:
+                    length = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < length <= 2048:
+                        raise ValueError('invalid_length')
+                    fields = parse_qs(self.rfile.read(length).decode(), keep_blank_values=True, max_num_fields=10)
+                    csrf = fields['csrf'][0] if len(fields.get('csrf', [])) == 1 else ''
+                except (ValueError, UnicodeError):
+                    self.reply(400, {'error': 'invalid_request'})
+                    return
+            if not csrf.isascii() or not secrets.compare_digest(csrf, session['csrfToken']):
                 self.reply(403, {'error': 'csrf_failed'})
                 return
-            if urlsplit(self.path).path == '/auth/logout':
-                self.reply(200, {'ok': True}, [auth.logout(self.headers.get('Cookie'))])
+            if is_logout:
+                cookies = [auth.logout(self.headers.get('Cookie'))]
+                if form_logout:
+                    self.redirect('/', cookies)
+                else:
+                    self.reply(200, {'ok': True}, cookies)
                 return
             try:
                 if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':

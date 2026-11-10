@@ -8,6 +8,7 @@ RUN --mount=type=secret,id=proxy_ca \
 COPY services/fdc/*.py /app/services/fdc/
 COPY simulator/*.py simulator/layout.json /app/simulator/
 COPY apps/equipment-monitor/ /app/apps/equipment-monitor/
+COPY apps/sso-test/ /app/apps/sso-test/
 RUN mkdir /data && chown 10001:10001 /data \
     && chmod -R a+rX /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
