@@ -1,8 +1,9 @@
 # Array Python SSO
 
-主程式與測試頁統一使用 Flask＋Authlib，實際串接在 `services/fdc/auth.py`。
-Authlib 負責 discovery、登入導向、Basic＋PKCE 換碼、state／nonce 與 ID token 驗證。
-不再自行實作 JWT／JWKS 或 SQLite 登入交易。精簡範例與測試頁啟動見 [Python SSO 測試](python-sso-test.md)。
+主程式與測試頁統一使用 Flask-OIDC，設定在 `services/fdc/auth.py`。
+套件自動註冊登入／回呼，底層 Authlib 負責 discovery、Basic＋PKCE、state／nonce 與 ID token 驗證。
+本站使用套件 signals 核對 UserInfo sub，維持既有 API、SID 旋轉和錯誤畫面。
+最小套件用法與啟動步驟見 [Python SSO 測試](python-sso-test.md)。
 
 ## 設定
 
@@ -38,9 +39,11 @@ java --enable-native-access=ALL-UNNAMED -cp 'build/deps/*' services/mes/MesServe
 
 Flask-Session＋CacheLib 管理伺服器端 session；Cookie 只有隨機 SID。
 正式 Cookie 為 `__Host-array_session`、Secure、HttpOnly、SameSite=Lax、Path=/，無 Domain。
-登入後旋轉 SID，session 最多一小時且不超過 ID token exp；到期讀取與操作回 401。
+登入後旋轉 SID，session 最多一小時且不超過 ID／access token exp；到期讀取與操作回 401。
 登出刪除伺服器 session，保留 auth-service／Google 登入，不是跨系統單點登出。
-沒有新增 session secret 變數，沒有把 token 放進 Cookie 或 session。
+沒有新增 session secret 變數。Flask-OIDC 將 token 與個人資料保存在私有的伺服器 session，Cookie 只有 SID；
+這與先前不持久保存 token 的直接 Authlib 整合不同。登出／到期會撤銷 session，不將 token 回傳給前端。
+套件可能含 token 的 INFO 日誌不啟用；session 目錄與備份須按憑證資料保護。
 
 session 檔案預設 `data/sessions`，可用 `--session-directory` 調整，Compose 為 `/data/sessions`。
 目錄私有，須持久保存並按登入資料管理備份。舊 `auth.sqlite` 不再使用，升級後重新登入；不自動刪除舊檔案。
@@ -48,8 +51,8 @@ session 檔案預設 `data/sessions`，可用 `--session-directory` 調整，Com
 | 端點 | 行為 |
 | --- | --- |
 | `GET /login` | 主程式登入頁 |
-| `GET /auth/login` | Authlib 發起 OIDC 登入 |
-| `GET /auth/callback` | Authlib 換碼及驗證，再取得 UserInfo |
+| `GET /auth/login` | Flask-OIDC 自動提供登入 view |
+| `GET /auth/callback` | Flask-OIDC 的回呼 view，沿用已登記 URL |
 | `GET /api/auth/session` | user、效期及 CSRF token |
 | `GET /api/me` | user 與效期 |
 | `GET /api/state` | 已登入可讀產線與最近 80 筆事件 |
