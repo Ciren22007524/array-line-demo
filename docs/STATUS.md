@@ -257,3 +257,14 @@ workerd + SQLite runtime 及真實 Java／Python 主程式 HTTP 整合通過。
 另以 auth-service b0a96a7 的實際 oidc-provider 與 Array 交叉驗證兩個 client：
 只允許 openid 與允許 openid email profile，兩者均可登入；只有後者取得 Email／姓名。
 使用模擬 Google 與隔離資料，未修改正式 auth-service、client 權限或 Cloudflare 變數。
+
+## 2026-11-10：依使用者澄清移除 Array 的 scope 設定
+
+使用者要求只有 openid 必須，其他資料直接接收 SSO 提供的內容。
+移除 Worker／Python 的 SSO_SCOPES 解析、Compose／範例欄位與額外設定步驟；
+固定只請求 openid，照常接收已驗證且 sub 一致的 UserInfo Email／姓名，缺少不阻擋登入。
+舊 Worker 變數被忽略，不要求使用者清除或重新註冊；修正 scope 錯誤提示。
+這是對上一筆「額外 scope 變數」設計的取代，不將額外欄位當成必填。
+
+驗證：20 組 Worker、20 組 Python SSO 測試，涵蓋只請求 openid、接收 SSO 選用資料、
+缺少欄位與忽略舊 scope 設定；workerd runtime 與主程式整合驗證。

@@ -5,7 +5,6 @@ from http.cookies import SimpleCookie
 import json
 import math
 import os
-import re
 import secrets
 import sqlite3
 import threading
@@ -29,7 +28,7 @@ def digest(value):
 
 class SSO:
     def __init__(self, database, issuer, client_id, origin, insecure_local=False, clock=time.time,
-                 *, client_secret='', scopes=''):
+                 *, client_secret=''):
         self.clock = clock
         self.issuer = issuer.rstrip('/')
         self.origin = origin.rstrip('/')
@@ -46,9 +45,6 @@ class SSO:
             raise ValueError('SSO client id required')
         if not isinstance(client_secret, str) or not client_secret.strip():
             raise ValueError('SSO client secret required')
-        if not isinstance(scopes, str) or any(not re.fullmatch(r'[\x21\x23-\x5B\x5D-\x7E]+', value) for value in scopes.split()):
-            raise ValueError('Invalid SSO scopes')
-        self.scopes = ' '.join(dict.fromkeys(['openid', *scopes.split()]))
         self.client_secret = client_secret
         self.cookie_name = '__Host-array_session' if self.secure else 'array_dev_session'
         self.transaction_cookie = '__Host-array_login' if self.secure else 'array_dev_login'
@@ -73,8 +69,7 @@ class SSO:
         return cls(database, os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
                    os.environ.get('SSO_CLIENT_ID', ''), os.environ.get('APP_ORIGIN', ''),
                    os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1',
-                   client_secret=os.environ.get('SSO_CLIENT_SECRET', ''),
-                   scopes=os.environ.get('SSO_SCOPES', ''))
+                   client_secret=os.environ.get('SSO_CLIENT_SECRET', ''))
 
     def cookie(self, name, value, seconds):
         return f'{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax' + ('; Secure' if self.secure else '')
@@ -126,7 +121,7 @@ class SSO:
         metadata = self.provider()
         transaction, state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
         client = OAuth2Session(self.client_id, self.client_secret, redirect_uri=self.redirect_uri,
-                               scope=self.scopes, code_challenge_method='S256',
+                               scope='openid', code_challenge_method='S256',
                                token_endpoint_auth_method='client_secret_basic')
         url, _ = client.create_authorization_url(metadata['authorization_endpoint'], state=state,
                                                  nonce=nonce, code_verifier=verifier)
