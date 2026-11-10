@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: services/fdc/Dockerfile
-    entrypoint: ["python3", "services/fdc/sso_test.py", "--host", "0.0.0.0", "--auth-database", "/data/auth.sqlite"]
+    entrypoint: ["python3", "services/fdc/sso_test.py", "--host", "0.0.0.0", "--session-directory", "/data/sessions"]
     ports:
       - "127.0.0.1:8083:8083"
     environment:
