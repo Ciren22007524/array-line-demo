@@ -3,7 +3,6 @@
 import argparse
 from copy import deepcopy
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -12,7 +11,7 @@ import sys
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -20,11 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'simulator'))
 from equipment import SENSORS, advance, new_run
 from rules import DEFAULT_LIMITS, limits, measurement, timed_out
-from auth import AuthenticationError, SSO
 
 
-class Conflict(Exception):
-    pass
+class Conflict(ValueError):
+    status = 409
 
 
 class MesClient:
@@ -295,160 +293,24 @@ class Monitor:
             self.db.close()
 
 
-def handler(monitor, auth):
-    class Handler(BaseHTTPRequestHandler):
-        def reply(self, status, payload, cookies=()):
-            data = json.dumps(payload, ensure_ascii=False).encode()
-            self.send_response(status)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Content-Length', str(len(data)))
-            for cookie in cookies:
-                self.send_header('Set-Cookie', cookie)
-            self.end_headers()
-            self.wfile.write(data)
-
-        def redirect(self, location, cookies=()):
-            self.send_response(303)
-            self.send_header('Location', location)
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Referrer-Policy', 'no-referrer')
-            for cookie in cookies:
-                self.send_header('Set-Cookie', cookie)
-            self.send_header('Content-Length', '0')
-            self.end_headers()
-
-        def user_session(self):
-            return auth.session(self.headers.get('Cookie'))
-
-        def do_GET(self):
-            path = urlsplit(self.path).path
-            if path == '/auth/login':
-                try:
-                    location, cookie = auth.begin(self.headers.get('Cookie'))
-                    self.redirect(location, [cookie])
-                except Exception:
-                    self.reply(503, {'error': 'sso_unavailable'})
-                return
-            if path == '/auth/callback':
-                try:
-                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True, max_num_fields=10)
-                    if any(len(values) != 1 for values in query.values()):
-                        raise AuthenticationError('duplicate_parameter')
-                    cookies = auth.callback(self.headers.get('Cookie'), {k: v[0] for k, v in query.items()})
-                    self.redirect('/', cookies)
-                except Exception:
-                    self.redirect('/login?error=login_failed', [auth.cookie(auth.transaction_cookie, '', 0)])
-                return
-            session = self.user_session()
-            if path.startswith('/api/') and not session:
-                self.reply(401, {'error': 'login_required'})
-                return
-            if path == '/api/auth/session':
-                self.reply(200, session)
-                return
-            if path == '/api/state':
-                self.reply(200, monitor.snapshot())
-                return
-            if path == '/' and not session:
-                self.redirect('/login')
-                return
-            allowed = {'/': 'index.html', '/login': 'login.html', '/login.js': 'login.js',
-                       '/app.js': 'app.js', '/style.css': 'style.css', '/favicon.svg': 'favicon.svg'}
-            if path not in allowed:
-                self.reply(404, {'error': 'not_found'})
-                return
-            data = (ROOT / 'apps/equipment-monitor' / allowed[path]).read_bytes()
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/javascript; charset=utf-8' if path.endswith('.js') else
-                             'text/css; charset=utf-8' if path.endswith('.css') else
-                             'image/svg+xml' if path.endswith('.svg') else 'text/html; charset=utf-8')
-            self.send_header('Content-Length', str(len(data)))
-            self.send_header('Cache-Control', 'no-cache')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Referrer-Policy', 'same-origin')
-            self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_POST(self):
-            session = self.user_session()
-            if not session:
-                self.reply(401, {'error': 'login_required'})
-                return
-            # 使用設定的外部 origin，不信任代理標頭或任意 Host。
-            origin = self.headers.get('Origin')
-            if origin != auth.origin:
-                self.reply(403, {'error': 'origin_not_allowed'})
-                return
-            import secrets
-            is_logout = urlsplit(self.path).path == '/auth/logout'
-            form_logout = is_logout and self.headers.get('Content-Type', '').split(';')[0] == 'application/x-www-form-urlencoded'
-            csrf = self.headers.get('X-CSRF-Token', '')
-            if form_logout:
-                try:
-                    length = int(self.headers.get('Content-Length', '0'))
-                    if not 0 < length <= 2048:
-                        raise ValueError('invalid_length')
-                    fields = parse_qs(self.rfile.read(length).decode(), keep_blank_values=True, max_num_fields=10)
-                    csrf = fields['csrf'][0] if len(fields.get('csrf', [])) == 1 else ''
-                except (ValueError, UnicodeError):
-                    self.reply(400, {'error': 'invalid_request'})
-                    return
-            if not csrf.isascii() or not secrets.compare_digest(csrf, session['csrfToken']):
-                self.reply(403, {'error': 'csrf_failed'})
-                return
-            if is_logout:
-                cookies = [auth.logout(self.headers.get('Cookie'))]
-                if form_logout:
-                    self.redirect('/', cookies)
-                else:
-                    self.reply(200, {'ok': True}, cookies)
-                return
-            try:
-                if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
-                    self.reply(415, {'error': 'Use application/json'})
-                    return
-                length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 8192:
-                    self.reply(413, {'error': 'body_too_large_or_empty'})
-                    return
-                payload = json.loads(self.rfile.read(length))
-                if not isinstance(payload, dict):
-                    raise ValueError('Expected object')
-                path = urlsplit(self.path).path
-                if not path.startswith('/api/commands/'):
-                    self.reply(404, {'error': 'not_found'})
-                    return
-                self.reply(200, monitor.command(path.removeprefix('/api/commands/'), payload, actor=session['user']['sub']))
-            except Conflict as error:
-                self.reply(409, {'error': str(error)})
-            except (ValueError, TypeError) as error:
-                self.reply(400, {'error': str(error)})
-            except Exception as error:
-                print('Monitor request failed:', type(error).__name__, file=sys.stderr)
-                self.reply(500, {'error': 'monitor_storage_error'})
-
-        def log_message(self, *_args):
-            pass
-    return Handler
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8082)
     parser.add_argument('--database', default='data/equipment.sqlite')
     parser.add_argument('--mes-url', default='http://127.0.0.1:8081')
-    parser.add_argument('--auth-database', default='data/auth.sqlite')
+    parser.add_argument('--session-directory', default='data/sessions')
     args = parser.parse_args()
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
-    Path(args.auth_database).resolve().parent.mkdir(parents=True, exist_ok=True)
     if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
-    auth = SSO.from_env(args.auth_database)
     monitor = Monitor(args.database, MesClient(args.mes_url))
-    server = ThreadingHTTPServer((args.host, args.port), handler(monitor, auth))
+    from web import create_app
+    from werkzeug.serving import make_server
+    import logging
+    logging.getLogger('werkzeug').disabled = True
+    app = create_app(monitor, {'SESSION_DIRECTORY': args.session_directory})
+    server = make_server(args.host, args.port, app, threaded=True)
     stopping = threading.Event()
 
     def loop():
@@ -471,7 +333,6 @@ def main():
         worker.join(timeout=20)
         if not worker.is_alive():
             monitor.close()
-            auth.close()
 
 
 if __name__ == '__main__':

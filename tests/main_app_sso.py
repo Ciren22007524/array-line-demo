@@ -1,7 +1,6 @@
 """Real Java MES + Python monitor + isolated RSA OIDC provider, no production access."""
 
 from contextlib import ExitStack
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -9,17 +8,15 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
-import threading
 import time
 import unittest
 from unittest.mock import patch
 
 import requests
 
-from sso import Provider, SSO
-from monitor import MesClient, Monitor, handler
+from sso import Provider, WebFixture
+from monitor import MesClient, Monitor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,20 +52,14 @@ class LocalStack:
                 raise RuntimeError('MES readiness timeout')
             self.provider = Provider()
             self.cleanup.callback(self.provider.close)
-            self.server = ThreadingHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler)
-            self.cleanup.callback(self.server.server_close)
-            self.origin = f'http://127.0.0.1:{self.server.server_port}'
-            self.auth = SSO(str(self.directory/'auth.sqlite'), self.provider.issuer, 'array', self.origin,
-                            True, client_secret=self.provider.client_secret)
-            self.cleanup.callback(self.auth.close)
             self.now = time.time()
             with patch.dict(os.environ, MES_SERVICE_TOKEN=self.token):
                 self.monitor = Monitor(str(self.directory/'monitor.sqlite'), MesClient('http://127.0.0.1:8081'),
                                        clock=lambda: self.now)
             self.cleanup.callback(self.monitor.close)
-            self.server.RequestHandlerClass = handler(self.monitor, self.auth)
-            threading.Thread(target=self.server.serve_forever, daemon=True).start()
-            self.cleanup.callback(self.server.shutdown)
+            self.web = WebFixture(self.directory, self.provider, self.monitor)
+            self.origin = self.web.origin
+            self.cleanup.callback(self.web.close)
             return self
         except BaseException:
             self.cleanup.close()
@@ -151,8 +142,10 @@ class MainAppTest(unittest.TestCase):
                 self.assertEqual(len(records), len(commands))
                 self.assertTrue(all(json.loads(row[0])['actor']=='usr_test' for row in records))
             # Expiry blocks both reading and commands without adding an audit record.
-            with app.auth.lock, app.auth.db:
-                app.auth.db.execute('UPDATE sessions SET expires=0')
+            cache_client = app.web.app.test_client()
+            cache_client.set_cookie('array_dev_session', user.cookies.get('array_dev_session'))
+            with cache_client.session_transaction() as saved:
+                saved['expiresAt'] = 0
             self.assertEqual(get('/api/state').status_code, 401)
             self.assertEqual(post('pause').status_code, 401)
             self.assertEqual(len(app.monitor.snapshot()['events']), len(events))
