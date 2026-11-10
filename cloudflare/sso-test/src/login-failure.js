@@ -6,7 +6,7 @@ const failures = {
   transaction_missing: '找不到登入資訊，請從本站重新登入並允許網站 Cookie。',
   transaction_expired: '登入已逾時，請從本站重新登入。',
   authorization_invalid: '登入驗證未通過，請關閉其他登入頁後重新登入。',
-  authorization_scope: '登入範圍未獲允許，請確認子系統已開放 email、profile。',
+  authorization_scope: '請求的登入範圍未獲允許，請確認 SSO_SCOPES 與子系統授權一致。',
   authorization_denied: '登入未獲核准，請確認帳號與子系統啟用狀態。',
   provider: '無法取得登入服務設定，請稍後重試。',
   token_client: '登入憑證驗證失敗，請確認 Array 的 client ID 與 secret。',

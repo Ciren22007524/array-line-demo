@@ -96,6 +96,7 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
     assert.equal((await dispatch(origin + '/api/me')).status, 401);
     const start = await dispatch(origin + '/auth/login');
     assert.equal(start.status, 303, await start.text());
+    assert.equal(new URL(start.headers.get('Location')).searchParams.get('scope'), 'openid');
     const url = new URL(start.headers.get('Location'));
     nonce = url.searchParams.get('nonce');
     challenge = url.searchParams.get('code_challenge');

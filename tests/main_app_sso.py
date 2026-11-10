@@ -59,7 +59,7 @@ class LocalStack:
             self.cleanup.callback(self.server.server_close)
             self.origin = f'http://127.0.0.1:{self.server.server_port}'
             self.auth = SSO(str(self.directory/'auth.sqlite'), self.provider.issuer, 'array', self.origin,
-                            True, client_secret=self.provider.client_secret)
+                            True, client_secret=self.provider.client_secret, scopes='email profile')
             self.cleanup.callback(self.auth.close)
             self.now = time.time()
             with patch.dict(os.environ, MES_SERVICE_TOKEN=self.token):
