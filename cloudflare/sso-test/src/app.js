@@ -93,17 +93,10 @@ export function createApp(fetcher = fetch) {
 
   return async (request, env, store) => {
     const url = new URL(request.url);
-    let scope;
     const origin = env.APP_ORIGIN,
       issuer = env.SSO_ISSUER;
     // 僅提供既定正式來源；測試名稱或 workers.dev 不得冒用正式 callback。
     try {
-      if (env.SSO_SCOPES !== undefined && typeof env.SSO_SCOPES !== 'string')
-        throw new Error('invalid_scopes');
-      const scopes = ['openid', ...(env.SSO_SCOPES || '').split(/\s+/).filter(Boolean)];
-      if (scopes.some(value => !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(value)))
-        throw new Error('invalid_scopes');
-      scope = [...new Set(scopes)].join(' ');
       for (const value of [origin, issuer])
         if (new URL(value).origin !== value || !value.startsWith('https://'))
           throw new Error('invalid_origin');
@@ -155,7 +148,7 @@ export function createApp(fetcher = fetch) {
           client_id: client.client_id,
           redirect_uri: callback,
           response_type: 'code',
-          scope,
+          scope: 'openid',
           state,
           nonce,
           code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
