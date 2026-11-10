@@ -301,3 +301,25 @@ session 改為私有檔案目錄，Compose／CLI 使用 --session-directory；�
 4 組測試頁、13 組監控與真實 Java／Flask HTTP 整合通過。另以 Chromium 驗證測試頁與主程式登入、
 UserInfo、FDC hold／release、人工履歷、390px 與登出；pip check、Compose 與 CLI 檢查通過。
 Cookie 只保存 SID，不保存 token；唯讀請求不刷新／重寫 session，保持到期與登出撤銷行為。
+
+## 2026-11-10：採用專門的 Flask-OIDC 套件
+
+依使用者要求比較 Python OIDC 登入套件，採用 Fedora 維護的 Flask-OIDC 2.4.0，保留 Flask／Python 架構。
+Flask-pyoidc 3.14.3 的 OIDC 登入未自動整合 PKCE；Django 套件需更換應用框架，未採用。
+不是新增另一套登入流程：移除 Array 直接呼叫 Authlib 登入／換碼／UserInfo 的 view，改用套件自動註冊的 view。
+沿用 /auth/login 與已登記的 /auth/callback，套件的 @oidc.require_login 與返回原頁流程另有實測。
+原本的畫面、API、變數、openid-only 與選用個資行為保持一致。
+
+Flask-OIDC 2.4.0 預設未啟用 PKCE，且未核對 UserInfo sub；以 client 設定與公開 signals 補上，
+沒有停用 state／nonce／issuer／audience／簽章驗證，也沒有重新實作協定。
+保留 SID 旋轉、效期、同源端點、錯誤回呼清除 session、Origin／CSRF 與 POST 登出。
+一般 Flask-Session 設定放在 web.py；auth.py 只放 OIDC 設定、資料檢查與本站登出。
+不以搬移 session 設定宣稱總程式碼大幅減少；改善在於登入／回呼由現成 OIDC extension 接管。
+
+行為差異：套件正常運作需將 token 保存在伺服器 session；因此取代上一版「不保存 token」的做法。
+Cookie 仍只有隨機 SID，不向 HTML／API／瀏覽器提供 token；session 檔案與備份須按憑證保護。
+停用套件可能記錄完整 token 的 INFO 日誌；session 最多一小時且不超過 ID／access token 效期。
+
+驗證：10 組 OIDC、4 組頁面、13 組監控及真實 Java／Python 整合通過；
+Chromium 測試 SSO 卡片、姓名／Email、原生表單登出、390px，以及主程式 FDC hold／release 與人工履歷。
+Python 主機尚未選定，未修改正式 auth-service、Cloudflare、DNS 或原測試 Worker。
