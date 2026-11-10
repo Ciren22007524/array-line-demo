@@ -242,3 +242,18 @@ Chromium 驗證安全錯誤碼、一般錯誤 fallback、登入連結及 390px �
 auth-service b0a96a7（PR #50）和目前 Array Worker 完成實際 oidc-provider 的隔離互通：
 confidential client、Basic／PKCE、ID token 簽章及 UserInfo Email／姓名全部通過，使用模擬 Google。
 未修改或推送 auth-service 原 checkout，沒有依此宣稱正式部署／D1 設定相同。
+
+## 2026-11-10：修正額外 scope 被當作登入必要條件
+
+正式錯誤碼 SSO_AUTHORIZATION_SCOPE 已確認請求範圍被拒絕。使用者指出從未要求
+email/profile 必選；先前為顯示個人資料而寫死 openid email profile，是 Array 端不當限制。
+Cloudflare Worker 與 Python 主程式改為預設僅 openid；選用 SSO_SCOPES 決定額外範圍，
+只自動補 openid 並去重，不自動加入 email/profile，也不在 scope 拒絕後偷偷改範圍重試。
+缺少 Email／姓名不阻擋登入，保留原欄位與未提供文字；錯誤提示不再要求必選它們。
+Compose、.env.example 與兩份串接文件同步修正。現有 client ID／secret 不需重新建立。
+
+驗證：20 組 Worker 測試與 20 組 Python SSO 測試，包含最小 scope、個別選用、去重與非法值；
+workerd + SQLite runtime 及真實 Java／Python 主程式 HTTP 整合通過。
+另以 auth-service b0a96a7 的實際 oidc-provider 與 Array 交叉驗證兩個 client：
+只允許 openid 與允許 openid email profile，兩者均可登入；只有後者取得 Email／姓名。
+使用模擬 Google 與隔離資料，未修改正式 auth-service、client 權限或 Cloudflare 變數。
