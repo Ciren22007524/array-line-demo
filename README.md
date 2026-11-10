@@ -79,7 +79,7 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | 已實作健康檢查、批次、片號、過站、hold／release 與履歷。 |
-| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Authlib／requests）。 |
+| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Flask-OIDC／requests）。 |
 | `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
 | `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
 | `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |
