@@ -1,10 +1,10 @@
 name: Main app SSO
 on:
   pull_request:
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', 'compose.sso.yaml', '.env.example', '.github/workflows/main-app.yml']
   push:
     branches: [main]
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', 'compose.sso.yaml', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read
 concurrency:
@@ -28,6 +28,7 @@ jobs:
       - run: python -m pip install -r services/fdc/requirements.txt
       - run: python scripts/fetch_deps.py
       - run: python tests/sso.py
+      - run: python tests/python_sso_page.py
       - run: python tests/equipment_monitor.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py

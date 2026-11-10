@@ -1,6 +1,8 @@
 # array-line-demo
 
-**只想在 Cloudflare 測試 SSO：**請先使用 [Cloudflare SSO 測試部署](docs/cloudflare-sso-test.md)。
+**只用 Python 測試 SSO、保留目前畫面：**請使用 [Python SSO 測試入口](docs/python-sso-test.md)，不需 Node.js／Java。
+
+**現有 Cloudflare Worker 測試站：**請先使用 [Cloudflare SSO 測試部署](docs/cloudflare-sso-test.md)。
 Node 填 `22.22.0`，Build command `npm run build`、Deploy command `npm run deploy`；
 此入口不啟動 Java／Python／MES。下方為完整設備應用程式的說明。
 
