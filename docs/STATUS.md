@@ -1,6 +1,6 @@
 # 專案進度
 
-更新日期：2026-11-06
+更新日期：2026-11-10
 
 ## 已完成
 
@@ -221,3 +221,24 @@ Chromium 實際登入、個人資料、建批、流片、超限 HOLD、人工 RE
 
 本次不修改 Cloudflare SSO Worker、正式 auth-service 或 DNS，不表示主程式已上線。
 下一個必要決策為主程式容器／持久磁碟的部署平台；未選平台前維持本機整合，不改寫 Java／Python 到 Workers。
+
+## 2026-11-10：SSO 失敗診斷
+
+使用者回報正式 Worker 重複顯示一般 login_failed。核對 auth-service main b0a96a7，
+既有 OIDC 端點與 Basic／PKCE 契約仍相容；新增停用 client 管理，但沒有證據認定是正式失敗原因。
+此環境未能讀取正式站或 Worker 執行紀錄，不能據截圖宣稱已找到根因。
+
+Array callback 新增固定階段／HTTP 狀態錯誤碼，區分 Cookie／交易逾時、scope、client 認證、
+換碼、簽章、UserInfo 與 session 儲存；只回傳白名單代碼與固定提示，不輸出上游描述或憑證。
+首頁與成功流程維持原樣；原 login_failed 網址相容，需重新發起登入才有新代碼。
+所有驗證與限流保留，不自動重試、重註冊或更改 secret。
+
+驗證：18 組 Node 測試涵蓋原登入保護、錯誤分類、scope 拒絕、HTTP 401/403/429/503、
+連線例外、未知／惡意原因與上游描述不洩漏；workerd + SQLite runtime 驗證診斷頁及原登入登出流程。
+Chromium 驗證安全錯誤碼、一般錯誤 fallback、登入連結及 390px 無橫向溢出。
+正式根因與修復仍待新部署後的錯誤碼及使用者確認最近的 client 變更。
+
+使用者澄清未修改 Array 註冊，但 auth-service 有多次程式更新。另以獨立 worktree 的
+auth-service b0a96a7（PR #50）和目前 Array Worker 完成實際 oidc-provider 的隔離互通：
+confidential client、Basic／PKCE、ID token 簽章及 UserInfo Email／姓名全部通過，使用模擬 Google。
+未修改或推送 auth-service 原 checkout，沒有依此宣稱正式部署／D1 設定相同。
