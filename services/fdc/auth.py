@@ -1,204 +1,82 @@
-"""後端 OIDC、一次性登入交易與不透明 session；token 不交給瀏覽器。"""
+"""Flask＋Authlib 的 OIDC 登入；標準流程交給套件，本站只保存使用者資料。"""
 
-import hashlib
-from http.cookies import SimpleCookie
-import json
-import math
-import os
+from datetime import timedelta
+from pathlib import Path
 import secrets
-import sqlite3
-import threading
 import time
 from urllib.parse import urlsplit
 
-from authlib.integrations.requests_client import OAuth2Session
-from authlib.oidc.core import CodeIDToken
-from joserfc import jwt
-from joserfc.jwk import KeySet
-import requests
+from authlib.integrations.flask_client import OAuth
+from cachelib import FileSystemCache
+from flask import jsonify, redirect, request, session
+from flask_session import Session
 
 
-class AuthenticationError(Exception):
-    pass
+def configure_auth(app):
+    """登記 OIDC 與伺服器端 session；沒有額外 scope 或 session secret 變數。"""
+    issuer = app.config['SSO_ISSUER'].rstrip('/')
+    for value in (issuer, app.config['APP_ORIGIN']):
+        uri = urlsplit(value)
+        local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
+        if uri.scheme not in (('https', 'http') if local else ('https',)) or not uri.netloc or uri.path or uri.query or uri.fragment or uri.username or uri.password:
+            raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
+    if not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip():
+        raise ValueError('SSO client ID and secret are required')
+    directory = Path(app.config['SESSION_DIRECTORY'])
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    secure = app.config['APP_ORIGIN'].startswith('https:')
+    app.config.update(SESSION_TYPE='cachelib', SESSION_CACHELIB=FileSystemCache(str(directory)),
+                      SESSION_COOKIE_NAME='__Host-array_session' if secure else 'array_dev_session',
+                      SESSION_COOKIE_SECURE=secure, SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE='Lax', SESSION_REFRESH_EACH_REQUEST=False,
+                      PERMANENT_SESSION_LIFETIME=timedelta(hours=1))
+    Session(app)
+    oidc = OAuth(app, cache=app.config['SESSION_CACHELIB']).register('sso', client_id=app.config['SSO_CLIENT_ID'],
+        client_secret=app.config['SSO_CLIENT_SECRET'],
+        server_metadata_url=issuer + '/.well-known/openid-configuration',
+        client_kwargs={'scope': 'openid', 'code_challenge_method': 'S256',
+                       'token_endpoint_auth_method': 'client_secret_basic', 'default_timeout': 8})
+    oidc.framework.expires_in = 300
 
+    def check_provider():
+        metadata = oidc.load_server_metadata()
+        if metadata.get('issuer') != issuer or any(not metadata.get(key, '').startswith(issuer + '/')
+                for key in ('authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint')):
+            raise ValueError('Invalid OIDC provider metadata')
 
-def digest(value):
-    return hashlib.sha256(value.encode()).hexdigest()
-
-
-class SSO:
-    def __init__(self, database, issuer, client_id, origin, insecure_local=False, clock=time.time,
-                 *, client_secret=''):
-        self.clock = clock
-        self.issuer = issuer.rstrip('/')
-        self.origin = origin.rstrip('/')
-        self.client_id = client_id
-        self.redirect_uri = self.origin + '/auth/callback'
-        self.secure = urlsplit(self.origin).scheme == 'https'
-        for value in (self.origin, self.issuer):
-            uri = urlsplit(value)
-            local = insecure_local and uri.scheme == 'http' and uri.hostname in ('localhost', '127.0.0.1')
-            if (not uri.netloc or uri.path or uri.query or uri.fragment or uri.username or uri.password
-                    or not (uri.scheme == 'https' or local)):
-                raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
-        if not client_id or len(client_id) > 128:
-            raise ValueError('SSO client id required')
-        if not isinstance(client_secret, str) or not client_secret.strip():
-            raise ValueError('SSO client secret required')
-        self.client_secret = client_secret
-        self.cookie_name = '__Host-array_session' if self.secure else 'array_dev_session'
-        self.transaction_cookie = '__Host-array_login' if self.secure else 'array_dev_login'
-        self.lock = threading.RLock()
-        self.db = sqlite3.connect(database, check_same_thread=False)
-        os.chmod(database, 0o600)
-        self.db.execute('PRAGMA journal_mode=WAL')
-        self.db.execute('PRAGMA synchronous=FULL')
-        self.db.execute('CREATE TABLE IF NOT EXISTS login (id TEXT PRIMARY KEY, state TEXT, nonce TEXT, verifier TEXT, expires REAL)')
-        self.db.execute('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, identity TEXT, csrf TEXT, token TEXT, expires REAL)')
-        # Older builds stored tokens; no current operation needs to retain them.
-        self.db.execute('UPDATE sessions SET token=NULL WHERE token IS NOT NULL')
-        self.db.commit()
-        self.metadata = None
-        self.metadata_until = 0
-        self.keys = None
-        self.keys_until = 0
-
-    @classmethod
-    def from_env(cls, database):
-        # 未設定時拒絕啟動，不以展示模式略過登入。
-        return cls(database, os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
-                   os.environ.get('SSO_CLIENT_ID', ''), os.environ.get('APP_ORIGIN', ''),
-                   os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1',
-                   client_secret=os.environ.get('SSO_CLIENT_SECRET', ''))
-
-    def cookie(self, name, value, seconds):
-        return f'{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax' + ('; Secure' if self.secure else '')
-
-    def read_cookie(self, header, name):
+    @app.get('/auth/login')
+    def login():
         try:
-            cookies = SimpleCookie()
-            cookies.load(header or '')
-            value = cookies[name].value if name in cookies else ''
-            return value if len(value) <= 128 else ''
+            check_provider()
+            session.clear()
+            return oidc.authorize_redirect(app.config['APP_ORIGIN'] + '/auth/callback')
         except Exception:
-            return ''
+            return jsonify(error='sso_unavailable'), 503
 
-    def provider(self):
-        with self.lock:
-            if self.metadata and self.clock() < self.metadata_until:
-                return self.metadata
-            response = requests.get(self.issuer + '/.well-known/openid-configuration', timeout=8,
-                                    allow_redirects=False)
-            response.raise_for_status()
-            if response.status_code != 200:
-                raise AuthenticationError('discovery_unavailable')
-            result = response.json()
-            if result.get('issuer') != self.issuer:
-                raise AuthenticationError('issuer_mismatch')
-            for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint'):
-                endpoint = urlsplit(result.get(name, ''))
-                if (endpoint.scheme, endpoint.netloc) != (urlsplit(self.issuer).scheme, urlsplit(self.issuer).netloc) or endpoint.fragment or endpoint.username or endpoint.password:
-                    raise AuthenticationError('invalid_provider_endpoint')
-            if ('S256' not in result.get('code_challenge_methods_supported', [])
-                    or 'RS256' not in result.get('id_token_signing_alg_values_supported', [])
-                    or 'client_secret_basic' not in result.get('token_endpoint_auth_methods_supported', [])):
-                raise AuthenticationError('unsupported_provider')
-            self.metadata, self.metadata_until = result, self.clock() + 300
-            return result
-
-    def keyset(self, force=False):
-        with self.lock:
-            if force or self.keys is None or self.clock() >= self.keys_until:
-                response = requests.get(self.provider()['jwks_uri'], timeout=8, allow_redirects=False)
-                response.raise_for_status()
-                if response.status_code != 200:
-                    raise AuthenticationError('jwks_unavailable')
-                self.keys = KeySet.import_key_set(response.json())
-                self.keys_until = self.clock() + 300
-            return self.keys
-
-    def begin(self, cookie_header):
-        metadata = self.provider()
-        transaction, state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
-        client = OAuth2Session(self.client_id, self.client_secret, redirect_uri=self.redirect_uri,
-                               scope='openid', code_challenge_method='S256',
-                               token_endpoint_auth_method='client_secret_basic')
-        url, _ = client.create_authorization_url(metadata['authorization_endpoint'], state=state,
-                                                 nonce=nonce, code_verifier=verifier)
-        old = self.read_cookie(cookie_header, self.transaction_cookie)
-        with self.lock, self.db:
-            self.db.execute('DELETE FROM login WHERE expires<=? OR id=?', (self.clock(), digest(old)))
-            self.db.execute('DELETE FROM sessions WHERE expires<=?', (self.clock(),))
-            self.db.execute('INSERT INTO login VALUES(?,?,?,?,?)',
-                            (digest(transaction), state, nonce, verifier, self.clock() + 300))
-        return url, self.cookie(self.transaction_cookie, transaction, 300)
-
-    def callback(self, cookie_header, params):
-        transaction = self.read_cookie(cookie_header, self.transaction_cookie)
-        with self.lock, self.db:
-            row = self.db.execute('SELECT state,nonce,verifier,expires FROM login WHERE id=?',
-                                  (digest(transaction),)).fetchone()
-            # 任一回呼都消耗交易，禁止授權碼重放及錯誤後重試同一交易。
-            self.db.execute('DELETE FROM login WHERE id=?', (digest(transaction),))
-        if (not row or row[3] <= self.clock() or not isinstance(params.get('state'), str)
-                or not secrets.compare_digest(row[0], params['state']) or 'error' in params
-                or ('iss' in params and params['iss'] != self.issuer)
-                or not isinstance(params.get('code'), str) or not params['code'] or len(params['code']) > 4096):
-            raise AuthenticationError('invalid_login_transaction')
-        client = OAuth2Session(self.client_id, self.client_secret, redirect_uri=self.redirect_uri,
-                               token_endpoint_auth_method='client_secret_basic', default_timeout=8)
-        token = client.fetch_token(self.provider()['token_endpoint'], code=params['code'],
-                                   code_verifier=row[2], grant_type='authorization_code', allow_redirects=False)
-        if not isinstance(token.get('id_token'), str) or not isinstance(token.get('access_token'), str):
-            raise AuthenticationError('invalid_token_response')
+    @app.get('/auth/callback')
+    def callback():
         try:
-            decoded = jwt.decode(token['id_token'], self.keyset(), algorithms=['RS256'])
+            if request.args.get('iss', issuer) != issuer or any(len(request.args.getlist(key)) != 1 for key in request.args):
+                raise ValueError('Duplicate callback parameter')
+            check_provider()
+            token = oidc.authorize_access_token(claims_options={'iss': {'value': issuer}},
+                                                leeway=30, allow_redirects=False)
+            claims = token['userinfo']  # Authlib 已驗證 ID token、state 與 nonce。
+            user = oidc.userinfo(token=token, allow_redirects=False)
+            if not isinstance(claims.get('sub'), str) or not claims['sub'] or user.get('sub') != claims['sub'] or claims['exp'] <= time.time():
+                raise ValueError('Invalid user identity')
+            session.clear()
+            session.update(user={key: user.get(key, '') if isinstance(user.get(key, ''), str) else ''
+                                 for key in ('sub', 'email', 'name')}, csrfToken=secrets.token_urlsafe(32),
+                           expiresAt=min(claims['exp'], time.time() + 3600))
+            session.permanent = True
+            app.session_interface.regenerate(session)
+            return redirect('/')
         except Exception:
-            # 金鑰輪替只重抓一次；失敗仍拒絕登入。
-            decoded = jwt.decode(token['id_token'], self.keyset(force=True), algorithms=['RS256'])
-        claims = CodeIDToken(decoded.claims, decoded.header,
-                             options={'iss': {'essential': True, 'value': self.issuer},
-                                      'aud': {'essential': True, 'value': self.client_id}},
-                             params={'nonce': row[1], 'client_id': self.client_id,
-                                     'access_token': token['access_token']})
-        claims.validate(now=int(self.clock()), leeway=30)
-        for key in ('iat', 'exp'):
-            if isinstance(claims.get(key), bool) or not isinstance(claims.get(key), (int, float)) or not math.isfinite(claims[key]):
-                raise AuthenticationError('invalid_claim_type')
-        if (not isinstance(claims.get('sub'), str) or not claims['sub']
-                or claims['iat'] > self.clock() + 30 or claims['exp'] <= self.clock()):
-            raise AuthenticationError('invalid_identity')
-        response = requests.get(self.provider()['userinfo_endpoint'], timeout=8, allow_redirects=False,
-                                headers={'Authorization': 'Bearer ' + token['access_token']})
-        if response.status_code != 200:
-            raise AuthenticationError('userinfo_unavailable')
-        profile = response.json()
-        if (not isinstance(profile, dict) or not isinstance(profile.get('sub'), str)
-                or profile['sub'] != claims['sub']):
-            raise AuthenticationError('userinfo_subject_mismatch')
-        identity = {'sub': claims['sub'], 'email': profile.get('email') if isinstance(profile.get('email'), str) else '',
-                    'name': profile.get('name') if isinstance(profile.get('name'), str) else ''}
-        session, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-        expires = min(claims['exp'], self.clock() + 3600)
-        old = self.read_cookie(cookie_header, self.cookie_name)
-        with self.lock, self.db:
-            self.db.execute('DELETE FROM sessions WHERE id=?', (digest(old),))
-            self.db.execute('INSERT INTO sessions VALUES(?,?,?,?,?)',
-                            (digest(session), json.dumps(identity), csrf, None, expires))
-        return [self.cookie(self.cookie_name, session, int(expires - self.clock())),
-                self.cookie(self.transaction_cookie, '', 0)]
+            session.clear()
+            return redirect('/?error=login_failed')
 
-    def session(self, header):
-        value = self.read_cookie(header, self.cookie_name)
-        with self.lock:
-            row = self.db.execute('SELECT identity,csrf,expires FROM sessions WHERE id=?', (digest(value),)).fetchone()
-        return dict(user=json.loads(row[0]), csrfToken=row[1], expiresAt=row[2]) if row and row[2] > self.clock() else None
-
-    def logout(self, header):
-        value = self.read_cookie(header, self.cookie_name)
-        with self.lock, self.db:
-            self.db.execute('DELETE FROM sessions WHERE id=?', (digest(value),))
-        return self.cookie(self.cookie_name, '', 0)
-
-    def close(self):
-        self.db.close()
+    @app.post('/auth/logout')
+    def logout():
+        session.clear()
+        return jsonify(ok=True) if request.is_json else redirect('/')
