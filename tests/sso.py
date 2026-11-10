@@ -112,7 +112,7 @@ class Provider:
 
 
 class WebFixture:
-    """隔離的 Flask／Authlib HTTP 服務，可由其他整合測試重用。"""
+    """隔離的 Flask-OIDC HTTP 服務，可由其他整合測試重用。"""
     def __init__(self, directory, provider, monitor=None):
         import logging
         logging.getLogger('werkzeug').disabled = True
@@ -123,6 +123,7 @@ class WebFixture:
         self.server = make_server('127.0.0.1', 0, self.app, threaded=True)
         self.origin = f'http://127.0.0.1:{self.server.server_port}'
         self.app.config['APP_ORIGIN'] = self.origin
+        self.app.config['OIDC_OVERWRITE_REDIRECT_URI'] = self.origin + '/auth/callback'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
@@ -161,8 +162,26 @@ class SSOTest(unittest.TestCase):
         cookie = self.client.cookies.get('array_dev_session')
         self.assertNotIn('usr_test', cookie)
         self.assertNotIn('server-only-access-token', cookie)
-        for record in Path(self.temp.name, 'sessions').iterdir():
-            self.assertNotIn(b'server-only-access-token', record.read_bytes())
+        # Flask-OIDC 的 token 保存在私有的伺服器 session，Cookie 只有 SID。
+        self.assertTrue(any(b'server-only-access-token' in record.read_bytes()
+                            for record in Path(self.temp.name, 'sessions').iterdir()))
+
+    def test_package_routes_and_require_login_decorator(self):
+        from flask import g, jsonify
+        oidc = self.web.app.extensions['array_oidc']
+
+        @self.web.app.get('/private')
+        @oidc.require_login
+        def private():
+            return jsonify(sub=g.oidc_user.unique_id)
+
+        self.assertEqual(self.web.app.view_functions['oidc_auth.login'].__module__, 'flask_oidc.views')
+        response = self.client.get(self.web.origin+'/private', timeout=10)
+        self.assertEqual(response.url, self.web.origin+'/private')
+        self.assertEqual(response.json(), {'sub':'usr_test'})
+        # 原生 GET logout 不開放；本站只接受具 Origin／CSRF 的 POST。
+        self.assertEqual(self.client.get(self.web.origin+'/auth/logout').status_code, 405)
+        self.assertEqual(self.user().status_code, 200)
 
     def test_wrong_state_missing_cookie_and_replay_are_rejected(self):
         from urllib.parse import urlencode

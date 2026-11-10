@@ -1,9 +1,14 @@
-"""同一個 Flask app 提供測試頁或產線 API；OIDC 由 Authlib 設定。"""
+"""同一個 Flask app 提供測試頁或產線 API；OIDC 由 Flask-OIDC 提供。"""
 
+from datetime import timedelta
 import os
 from pathlib import Path
 import secrets
 import time
+from urllib.parse import urlsplit
+
+from cachelib import FileSystemCache
+from flask_session import Session
 
 from flask import Flask, jsonify, redirect, request, send_file, session
 from werkzeug.exceptions import HTTPException
@@ -21,10 +26,28 @@ def create_app(monitor=None, config=None):
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
     app.config.update(config or {})
-    configure_auth(app)
+    issuer = app.config['SSO_ISSUER'].rstrip('/')
+    for value in (issuer, app.config['APP_ORIGIN']):
+        uri = urlsplit(value)
+        local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
+        if uri.scheme not in (('https', 'http') if local else ('https',)) or not uri.netloc or uri.path or uri.query or uri.fragment or uri.username or uri.password:
+            raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
+    if not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip():
+        raise ValueError('SSO client ID and secret are required')
+    directory = Path(app.config['SESSION_DIRECTORY'])
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    secure = app.config['APP_ORIGIN'].startswith('https:')
+    app.config.update(SESSION_TYPE='cachelib', SESSION_CACHELIB=FileSystemCache(str(directory)),
+                      SESSION_COOKIE_NAME='__Host-array_session' if secure else 'array_dev_session',
+                      SESSION_COOKIE_SECURE=secure, SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE='Lax', SESSION_REFRESH_EACH_REQUEST=False,
+                      PERMANENT_SESSION_LIFETIME=timedelta(hours=1))
+    Session(app)
 
     @app.before_request
     def protect():
+        if request.path == '/auth/logout' and request.method != 'POST':
+            return jsonify(error='method_not_allowed'), 405
         if session.get('user') and session.get('expiresAt', 0) <= time.time():
             session.clear()
         if request.url_rule and (request.path.startswith('/api/') or request.path == '/auth/logout'):
@@ -38,16 +61,24 @@ def create_app(monitor=None, config=None):
                 if not csrf or not csrf.isascii() or not secrets.compare_digest(csrf, session.get('csrfToken', '')):
                     return jsonify(error='csrf_failed'), 403
 
+    configure_auth(app)
+
     @app.after_request
     def secure(response):
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.path == '/auth/callback' else 'same-origin',
+            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint in ('oidc_callback', 'oidc_auth.authorize', 'legacy_oidc_callback') else 'same-origin',
             'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
-    @app.errorhandler(HTTPException)
+    @app.errorhandler(Exception)
     def http_error(error):
-        return jsonify(error=error.name.lower().replace(' ', '_')), error.code
+        if request.endpoint in ('oidc_auth.login', 'oidc_auth.authorize', 'oidc_callback'):
+            session.clear()
+            return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oidc_auth.login' else redirect('/?error=login_failed')
+        if isinstance(error, HTTPException):
+            return jsonify(error=error.name.lower().replace(' ', '_')), error.code
+        app.logger.error('Unhandled application error', exc_info=error)
+        return jsonify(error='internal_server_error'), 500
 
     @app.get('/')
     @app.get('/login')
