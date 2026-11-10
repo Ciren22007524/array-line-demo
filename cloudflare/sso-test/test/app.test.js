@@ -85,6 +85,7 @@ function fixture() {
       });
     if (url.pathname === '/oidc/jwks') return Response.json({ keys: [publicKey] });
     if (url.pathname === '/oidc/me') {
+      if (state.profileFailure) return state.profileFailure();
       assert.equal(new Headers(init.headers).get('authorization'), 'Bearer backend-only-token');
       return Response.json(state.profile, { status: state.profileStatus });
     }
@@ -351,5 +352,19 @@ test('未知或偽造的錯誤碼不回顯任意文字', async () => {
     const page = await (await f.call('/?error=login_failed&reason=' + encodeURIComponent(reason))).text();
     assert.ok(page.includes('SSO_LOGIN_FAILED'));
     assert.ok(!page.includes(reason));
+  }
+});
+
+test('上游連線例外只顯示固定階段，不洩漏錯誤內容', async () => {
+  for (const stage of ['token', 'userinfo']) {
+    const f = fixture(), login = await f.start();
+    f.state[stage === 'token' ? 'tokenFailure' : 'profileFailure'] = () => {
+      throw new Error('PRIVATE_NETWORK_DETAILS');
+    };
+    const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+    assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=' + stage + '_request');
+    const page = await (await f.call(result.headers.get('Location'))).text();
+    assert.ok(!page.includes('PRIVATE_NETWORK_DETAILS'));
+    assert.ok(![...f.records.keys()].some(key => key.startsWith('session:')));
   }
 });
