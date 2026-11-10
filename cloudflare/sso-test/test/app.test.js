@@ -17,7 +17,6 @@ const env = {
   SSO_ISSUER: issuer,
   SSO_CLIENT_ID: 'array',
   SSO_CLIENT_SECRET: 'test-secret',
-  SSO_SCOPES: 'email profile',
   REQUEST_LIMITER: allow,
   LOGIN_LIMITER: allow,
   CALLBACK_LIMITER: allow,
@@ -325,7 +324,8 @@ test('授權 scope 被拒絕時顯示固定處理建議，不反射上游描述'
   assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=authorization_scope');
   const page = await (await f.call(result.headers.get('Location'))).text();
   assert.ok(page.includes('SSO_AUTHORIZATION_SCOPE'));
-  assert.ok(page.includes('SSO_SCOPES'));
+  assert.ok(page.includes('SSO 的子系統登入授權'));
+  assert.ok(!page.includes('SSO_SCOPES'));
   assert.ok(!page.includes('已開放 email'));
   assert.ok(!page.includes('SECRET-DESCRIPTION'));
   assert.equal(f.state.exchange, 0);
@@ -389,15 +389,11 @@ test('預設只要求 openid，未授權 email/profile 仍可登入', async () =
   }
 });
 
-test('額外 scope 由設定決定，補入 openid 並去除重複', async () => {
+test('固定只要求 openid，舊的本地 scope 變數不影響登入', async () => {
   const f = fixture();
-  for (const [configured, expected] of [
-    ['email', 'openid email'], ['profile', 'openid profile'],
-    [' email  profile openid email ', 'openid email profile'],
-    ['employee organization', 'openid employee organization'],
-  ]) {
-    const result = await f.call('/auth/login', {}, { ...env, SSO_SCOPES: configured });
-    assert.equal(new URL(result.headers.get('Location')).searchParams.get('scope'), expected);
+  for (const ignored of ['email profile', 'api', 'bad"scope', { old: true }]) {
+    const result = await f.call('/auth/login', {}, { ...env, SSO_SCOPES: ignored });
+    assert.equal(result.status, 303);
+    assert.equal(new URL(result.headers.get('Location')).searchParams.get('scope'), 'openid');
   }
-  assert.equal((await f.call('/auth/login', {}, { ...env, SSO_SCOPES: 'bad"scope' })).status, 503);
 });
