@@ -233,7 +233,12 @@ Array callback 新增固定階段／HTTP 狀態錯誤碼，區分 Cookie／交�
 首頁與成功流程維持原樣；原 login_failed 網址相容，需重新發起登入才有新代碼。
 所有驗證與限流保留，不自動重試、重註冊或更改 secret。
 
-驗證：17 組 Node 測試涵蓋原登入保護、錯誤分類、scope 拒絕、HTTP 401/403/429/503、
-未知／惡意原因與上游描述不洩漏；workerd + SQLite runtime 驗證診斷頁及原登入登出流程。
+驗證：18 組 Node 測試涵蓋原登入保護、錯誤分類、scope 拒絕、HTTP 401/403/429/503、
+連線例外、未知／惡意原因與上游描述不洩漏；workerd + SQLite runtime 驗證診斷頁及原登入登出流程。
 Chromium 驗證安全錯誤碼、一般錯誤 fallback、登入連結及 390px 無橫向溢出。
 正式根因與修復仍待新部署後的錯誤碼及使用者確認最近的 client 變更。
+
+使用者澄清未修改 Array 註冊，但 auth-service 有多次程式更新。另以獨立 worktree 的
+auth-service b0a96a7（PR #50）和目前 Array Worker 完成實際 oidc-provider 的隔離互通：
+confidential client、Basic／PKCE、ID token 簽章及 UserInfo Email／姓名全部通過，使用模擬 Google。
+未修改或推送 auth-service 原 checkout，沒有依此宣稱正式部署／D1 設定相同。
