@@ -268,3 +268,19 @@ workerd + SQLite runtime 及真實 Java／Python 主程式 HTTP 整合通過。
 
 驗證：20 組 Worker、20 組 Python SSO 測試，涵蓋只請求 openid、接收 SSO 選用資料、
 缺少欄位與忽略舊 scope 設定；workerd runtime 與主程式整合驗證。
+
+## 2026-11-10：Python 提供相同 SSO 測試畫面
+
+依使用者要求新增 services/fdc/sso_test.py，只負責測試頁與 api/me；
+OIDC／UserInfo／session 重用主程式 auth.py，登入／回呼與登出驗證重用既有 handler。
+不是第三套 OIDC 實作，不啟動 MES、Java 或模擬器，也不要求 MES_SERVICE_TOKEN。
+
+HTML／CSS 抽到 apps/sso-test/page.json，Python 與 Worker 共用原版型與文案。
+主程式 handler 增加原生表單登出，保持 Origin／CSRF／body 上限及 JSON 登出相容；
+新增只含 Python 的 compose.sso.yaml、部署文件與 CI 路徑／測試。
+
+驗證：20 組 Worker、20 組 Python SSO、4 組 Python 頁面 HTTP 與 13 組監控測試；
+workerd 打包／runtime 與 Chromium 的 Python-only 登入、個人資料、原生表單登出及 390px 通過。
+登入前／後的 Python 與 Worker 正常 HTML 另做逐字比對，結果完全相同；原 Java／Python 主程式整合仍通過。
+畫面與驗證流程已完成本機驗收；尚未選擇 Python 主機，不變更正式 Cloudflare／DNS。
+Python 暫為一般錯誤碼，未移植 Worker 原生限流；詳細部署界線見 python-sso-test.md。
