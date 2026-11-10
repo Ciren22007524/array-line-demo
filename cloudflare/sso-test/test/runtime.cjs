@@ -118,7 +118,9 @@ const { Miniflare, convertV4MiniflareOptions } = r('miniflare');
     assert.equal(identity.user.email, 'runtime@example.test');
     assert.equal(identity.user.name, 'Runtime User');
     const replay = await dispatch(callback, { headers: { Cookie: cookie } });
-    assert.equal(replay.headers.get('Location'), '/?error=login_failed');
+    assert.equal(replay.headers.get('Location'), '/?error=login_failed&reason=transaction_expired');
+    const diagnostic = await dispatch(origin + replay.headers.get('Location'));
+    assert.ok((await diagnostic.text()).includes('SSO_TRANSACTION_EXPIRED'));
     const page = await (await dispatch(origin, { headers: { Cookie: session } })).text();
     const csrf = page.match(/name="csrf" value="([^"]+)"/)[1];
     const logout = await dispatch(origin + '/auth/logout', {
