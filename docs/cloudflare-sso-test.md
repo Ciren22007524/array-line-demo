@@ -43,10 +43,10 @@ SQLite-backed Durable Objects 可用於 Workers Free，仍受帳號配額限制�
 | --- | --- | --- |
 | `SSO_CLIENT_ID` | Variable | 註冊回傳的 client ID |
 | `SSO_CLIENT_SECRET` | Secret | 同次註冊回傳的 client secret |
-| `SSO_SCOPES` | Variable（選用） | 不設定時只請求 `openid`；需要額外資料再填已允許的 scope，如 `email profile` |
 
 兩者必須屬於同一個後端 client，完成設定後重新部署。
-登入只需要 `openid`，不強制開放 `email`／`profile`。要測試額外資料時，先在 auth-service 允許對應 scope，再設定 `SSO_SCOPES`；程式會自動補入 `openid` 並去除重複項目。
+Array 固定只請求 `openid`，不要求設定其他 scope，也不使用 `SSO_SCOPES`（舊變數會被忽略）。
+Email／姓名直接採用經驗證的 UserInfo 回應；SSO 有提供就顯示，沒有也可登入。資料回傳政策由 auth-service 管理。
 缺少 secret 回 503，不降級為 public client。
 `keep_vars: true` 保留後台變數；repo 不再寫死 `SSO_CLIENT_ID=array`，避免部署覆蓋註冊結果。
 不要把 secret 寫入 wrangler vars、前端、建置命令或 Git。
@@ -70,7 +70,7 @@ Google 登入仍由 auth-service 管理；Worker 用 `client_secret_basic` 在�
 | --- | --- |
 | `SSO_TRANSACTION_MISSING`／`SSO_TRANSACTION_EXPIRED` | 從 Array 首頁重新登入，確認 Cookie 可用；不要重整舊 callback 或同時開多個登入流程 |
 | `SSO_TOKEN_CLIENT` | 在 auth-service「我的子系統」核對 client ID、啟用狀態、後端模式；secret 若輪替，更新 **array-sso-test** 的 `SSO_CLIENT_SECRET` 並部署 |
-| `SSO_AUTHORIZATION_SCOPE` | 檢查 `SSO_SCOPES` 是否要求 client 未允許的範圍；可移除不需要的額外 scope，預設只要求 `openid` |
+| `SSO_AUTHORIZATION_SCOPE` | Array 只請求 `openid`，請核對 auth-service 的子系統登入授權；不要求額外開放 email／profile |
 | `SSO_AUTHORIZATION_DENIED` | 確認 Google 帳號與子系統可用，不代表必須重註冊 |
 | `SSO_TOKEN_403`／`SSO_USERINFO_403` | 分別是換碼或 UserInfo 收到 HTTP 403；查看 auth-service／Cloudflare 安全事件，不能只憑代碼斷定 WAF |
 | `SSO_USERINFO_401` | auth-service 拒絕此 access token，核對其部署與 UserInfo 契約 |
@@ -91,7 +91,7 @@ Google 登入仍由 auth-service 管理；Worker 用 `client_secret_basic` 在�
 - UserInfo endpoint 必須與 issuer 同源；取資料失敗或 sub 不一致拒絕登入。缺少的欄位維持「未提供」。
 - token 僅在後端換碼／驗證及 UserInfo 請求中使用，完成後不另保存或下發。
 - 舊 session 不自動更新個人資料；部署或修改 scope 後請登出再登入。
-- 未請求或未取得 Email／姓名時顯示「未提供」，不阻擋登入；額外 scope 被拒絕時不會偷偷重試或擴大授權。
+- SSO 未回傳 Email／姓名時顯示「未提供」，不阻擋登入；Array 不擅自追加 scope 或擴大授權。
 - session 隨機 ID 僅以 SHA-256 作為 Durable Object 名稱；只保存使用者、CSRF 與效期。
 - Cookie 為 `__Host-`、Secure、HttpOnly、SameSite=Lax，無 Domain。
 - 登入後旋轉 session，效期最多一小時且不超過 ID token exp；DO alarm 清除到期資料。
