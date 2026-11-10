@@ -25,6 +25,7 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-https://array.cirenjhong.com}
       SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
       SSO_CLIENT_ID: ${SSO_CLIENT_ID:?Set the registered backend client ID}
+      SSO_SCOPES: ${SSO_SCOPES:-openid}
       SSO_CLIENT_SECRET: ${SSO_CLIENT_SECRET:?Set the backend client secret}
       MES_SERVICE_TOKEN: ${MES_SERVICE_TOKEN:?Set a random internal service token of at least 32 characters}
     volumes:

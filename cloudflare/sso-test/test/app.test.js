@@ -17,6 +17,7 @@ const env = {
   SSO_ISSUER: issuer,
   SSO_CLIENT_ID: 'array',
   SSO_CLIENT_SECRET: 'test-secret',
+  SSO_SCOPES: 'email profile',
   REQUEST_LIMITER: allow,
   LOGIN_LIMITER: allow,
   CALLBACK_LIMITER: allow,
@@ -324,7 +325,8 @@ test('授權 scope 被拒絕時顯示固定處理建議，不反射上游描述'
   assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=authorization_scope');
   const page = await (await f.call(result.headers.get('Location'))).text();
   assert.ok(page.includes('SSO_AUTHORIZATION_SCOPE'));
-  assert.ok(page.includes('email、profile'));
+  assert.ok(page.includes('SSO_SCOPES'));
+  assert.ok(!page.includes('已開放 email'));
   assert.ok(!page.includes('SECRET-DESCRIPTION'));
   assert.equal(f.state.exchange, 0);
 });
@@ -367,4 +369,35 @@ test('上游連線例外只顯示固定階段，不洩漏錯誤內容', async ()
     assert.ok(!page.includes('PRIVATE_NETWORK_DETAILS'));
     assert.ok(![...f.records.keys()].some(key => key.startsWith('session:')));
   }
+});
+
+test('預設只要求 openid，未授權 email/profile 仍可登入', async () => {
+  for (const configured of [undefined, '', 'openid']) {
+    const f = fixture();
+    const minimalEnv = { ...env, SSO_SCOPES: configured };
+    const start = await f.call('/auth/login', {}, minimalEnv);
+    const authorization = new URL(start.headers.get('Location'));
+    assert.equal(authorization.searchParams.get('scope'), 'openid');
+    f.state.nonce = authorization.searchParams.get('nonce');
+    f.state.challenge = authorization.searchParams.get('code_challenge');
+    f.state.profile = { sub: 'usr_worker' };
+    const result = await f.call('/auth/callback?code=one-time&state=' + authorization.searchParams.get('state'),
+      { headers: { Cookie: cookies(start) } }, minimalEnv);
+    assert.equal(result.headers.get('Location'), '/');
+    const me = await (await f.call('/api/me', { headers: { Cookie: cookies(result) } }, minimalEnv)).json();
+    assert.deepEqual(me.user, { sub: 'usr_worker', email: '', name: '' });
+  }
+});
+
+test('額外 scope 由設定決定，補入 openid 並去除重複', async () => {
+  const f = fixture();
+  for (const [configured, expected] of [
+    ['email', 'openid email'], ['profile', 'openid profile'],
+    [' email  profile openid email ', 'openid email profile'],
+    ['employee organization', 'openid employee organization'],
+  ]) {
+    const result = await f.call('/auth/login', {}, { ...env, SSO_SCOPES: configured });
+    assert.equal(new URL(result.headers.get('Location')).searchParams.get('scope'), expected);
+  }
+  assert.equal((await f.call('/auth/login', {}, { ...env, SSO_SCOPES: 'bad"scope' })).status, 503);
 });
