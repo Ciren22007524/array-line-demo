@@ -62,6 +62,7 @@ function fixture() {
     down: false,
     badKey: false,
     tokenBody: null,
+    tokenFailure: null,
     profile: { sub: 'usr_worker', email: 'worker@example.test', name: '<script>bad()</script>' },
     profileStatus: 200,
   };
@@ -84,6 +85,7 @@ function fixture() {
       });
     if (url.pathname === '/oidc/jwks') return Response.json({ keys: [publicKey] });
     if (url.pathname === '/oidc/me') {
+      if (state.profileFailure) return state.profileFailure();
       assert.equal(new Headers(init.headers).get('authorization'), 'Bearer backend-only-token');
       return Response.json(state.profile, { status: state.profileStatus });
     }
@@ -93,6 +95,7 @@ function fixture() {
     state.tokenBody = params;
     if (new Headers(init.headers).get('authorization') !== 'Basic ' + btoa('array:test%2Dsecret'))
       return Response.json({ error: 'invalid_client' }, { status: 401 });
+    if (state.tokenFailure) return state.tokenFailure();
     assert.equal(params.has('client_id'), false);
     assert.equal(params.get('redirect_uri'), origin + '/auth/callback');
     assert.equal(params.get('grant_type'), 'authorization_code');
@@ -205,7 +208,8 @@ test('state、瀏覽器綁定、過期及回呼重放拒絕', async () => {
       kind === 'state' ? login.callback.replace(/state=.*/, 'state=wrong') : login.callback,
       { headers: { Cookie: kind === 'cookie' ? '' : login.cookie } },
     );
-    assert.equal(result.headers.get('Location'), '/?error=login_failed');
+    assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=' +
+      ({ state: 'authorization_invalid', cookie: 'transaction_missing', expiry: 'transaction_expired' }[kind]));
     assert.equal(f.state.exchange, 0);
   }
   const f = fixture(),
@@ -213,7 +217,7 @@ test('state、瀏覽器綁定、過期及回呼重放拒絕', async () => {
   await f.call(login.callback, { headers: { Cookie: login.cookie } });
   assert.equal(
     (await f.call(login.callback, { headers: { Cookie: login.cookie } })).headers.get('Location'),
-    '/?error=login_failed',
+    '/?error=login_failed&reason=transaction_expired',
   );
   assert.equal(f.state.exchange, 1);
 });
@@ -235,7 +239,8 @@ test('錯誤 issuer／audience／nonce／效期／簽章與 PKCE 拒絕', async 
     else if (invalid === 'pkce') f.state.challenge = 'wrong';
     else f.state.claims = invalid;
     const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
-    assert.equal(result.headers.get('Location'), '/?error=login_failed', JSON.stringify(invalid));
+    assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=' +
+      (invalid === 'pkce' ? 'token_grant' : invalid === 'signature' ? 'signature' : 'token_validation'), JSON.stringify(invalid));
     assert.equal([...f.records.keys()].filter((key) => key.startsWith('session:')).length, 0);
   }
 });
@@ -253,7 +258,7 @@ test('session 到期、設定錯誤、來源及 provider 中斷皆拒絕', async
   const second = await f.start();
   assert.equal(
     (await f.call(second.callback, { headers: { Cookie: second.cookie } })).headers.get('Location'),
-    '/?error=login_failed',
+    '/?error=login_failed&reason=token_503',
   );
 });
 
@@ -271,7 +276,7 @@ test('錯誤 secret 被 token endpoint 拒絕，不建立 session 或洩漏憑�
   const login = await f.start();
   const result = await f.call(login.callback,
     { headers: { Cookie: login.cookie } }, { ...env, SSO_CLIENT_SECRET: 'wrong-secret' });
-  assert.equal(result.headers.get('location'), '/?error=login_failed');
+  assert.equal(result.headers.get('location'), '/?error=login_failed&reason=token_client');
   assert.ok(!cookies(result).includes('__Host-array_sso_session='));
   assert.ok(!(await result.text()).includes('wrong-secret'));
   assert.equal(f.state.exchange, 1);
@@ -288,7 +293,8 @@ test('UserInfo 必須符合 ID token sub，上游失敗不建立 session', async
     const f = fixture(), login = await f.start();
     f.state.profile = profile; f.state.profileStatus = status;
     const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
-    assert.equal(result.headers.get('Location'), '/?error=login_failed');
+    assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=' +
+      (status === 200 ? 'userinfo_validation' : 'userinfo_' + status));
     assert.ok(![...f.records.keys()].some(key => key.startsWith('session:')));
   }
 });
@@ -306,4 +312,59 @@ test('拒絕跨來源 UserInfo endpoint，避免 access token 外洩', async () 
   f.state.userinfoEndpoint = 'https://evil.test/me';
   assert.equal((await f.call('/auth/login')).status, 503);
   assert.equal(f.state.exchange, 0);
+});
+
+test('授權 scope 被拒絕時顯示固定處理建議，不反射上游描述', async () => {
+  const f = fixture(), login = await f.start();
+  const callback = new URL(origin + login.callback);
+  callback.searchParams.delete('code');
+  callback.searchParams.set('error', 'invalid_scope');
+  callback.searchParams.set('error_description', '<script>SECRET-DESCRIPTION</script>');
+  const result = await f.call(callback.pathname + callback.search, { headers: { Cookie: login.cookie } });
+  assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=authorization_scope');
+  const page = await (await f.call(result.headers.get('Location'))).text();
+  assert.ok(page.includes('SSO_AUTHORIZATION_SCOPE'));
+  assert.ok(page.includes('email、profile'));
+  assert.ok(!page.includes('SECRET-DESCRIPTION'));
+  assert.equal(f.state.exchange, 0);
+});
+
+test('換碼被 WAF、服務故障或限流拒絕時保留安全狀態碼', async () => {
+  for (const status of [401, 403, 429, 503, 'basic']) {
+    const f = fixture(), login = await f.start();
+    f.state.tokenFailure = () => new Response('<html>SECRET-BODY</html>', {
+      status: status === 'basic' ? 401 : status,
+      headers: status === 'basic' ? { 'WWW-Authenticate': 'Basic error="invalid_client", error_description="SECRET-BODY"' } : {},
+    });
+    const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+    const expected = status === 'basic' ? 'token_client' : status === 429 ? 'busy' : 'token_' + status;
+    assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=' + expected);
+    const page = await (await f.call(result.headers.get('Location'))).text();
+    assert.ok(page.includes('SSO_' + expected.toUpperCase()));
+    assert.ok(!page.includes('SECRET-BODY'));
+    assert.ok(![...f.records.keys()].some(key => key.startsWith('session:')));
+  }
+});
+
+test('未知或偽造的錯誤碼不回顯任意文字', async () => {
+  const f = fixture();
+  for (const reason of ['__proto__', '<script>injected</script>', 'anything-private']) {
+    const page = await (await f.call('/?error=login_failed&reason=' + encodeURIComponent(reason))).text();
+    assert.ok(page.includes('SSO_LOGIN_FAILED'));
+    assert.ok(!page.includes(reason));
+  }
+});
+
+test('上游連線例外只顯示固定階段，不洩漏錯誤內容', async () => {
+  for (const stage of ['token', 'userinfo']) {
+    const f = fixture(), login = await f.start();
+    f.state[stage === 'token' ? 'tokenFailure' : 'profileFailure'] = () => {
+      throw new Error('PRIVATE_NETWORK_DETAILS');
+    };
+    const result = await f.call(login.callback, { headers: { Cookie: login.cookie } });
+    assert.equal(result.headers.get('Location'), '/?error=login_failed&reason=' + stage + '_request');
+    const page = await (await f.call(result.headers.get('Location'))).text();
+    assert.ok(!page.includes('PRIVATE_NETWORK_DETAILS'));
+    assert.ok(![...f.records.keys()].some(key => key.startsWith('session:')));
+  }
 });
