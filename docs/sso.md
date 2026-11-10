@@ -16,9 +16,11 @@
 | `SSO_ISSUER` | `https://auth.cirenjhong.com` |
 | `SSO_CLIENT_ID` | auth-service 註冊回傳的 ID，無預設 `array` |
 | `SSO_CLIENT_SECRET` | 同一後端 client 的 secret，僅注入 Python 後端 |
+| `SSO_SCOPES` | 選用；預設只請求 `openid`，需額外資料時填已允許的 scope（如 `email profile`） |
 | `MES_SERVICE_TOKEN` | 至少 32 字元隨機值，僅 Python／Java 共用 |
 
-auth-service「我的子系統」須開放 `email`、`profile`；主程式請求 `openid email profile`。
+登入僅需要 `openid`，不要求 auth-service 開放 `email`／`profile`。
+如需這些資料，先由使用者選擇允許範圍，再用 `SSO_SCOPES` 要求對應 scope；程式自動補 `openid`、去除重複，不擅自加入其他範圍。
 此流程是使用者登入後的授權碼交換，沒有使用 `client_credentials`、`api` 或 `offline_access`。
 `/api/*` 使用本站 session 與 CSRF 驗證，不宣稱已實作 OAuth API scope／角色授權。
 
