@@ -117,7 +117,7 @@ class SSOTest(unittest.TestCase):
         self.provider = Provider()
         self.addCleanup(self.provider.close)
         self.database = str(Path(self.temp.name)/'auth.sqlite')
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret, scopes='email profile')
+        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret)
         self.addCleanup(lambda: self.auth.close())
 
     def login(self):
@@ -214,7 +214,7 @@ class SSOTest(unittest.TestCase):
     def test_session_expiry_logout_and_restart(self):
         cookie = self.login()[0]
         self.auth.close()
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret, scopes='email profile')
+        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret)
         self.assertIsNotNone(self.auth.session(cookie))
         self.auth.logout(cookie)
         self.assertIsNone(self.auth.session(cookie))
@@ -231,7 +231,7 @@ class SSOTest(unittest.TestCase):
         self.assertIsNotNone(self.auth.session(new))
 
     def test_production_cookie_https_and_configuration_validation(self):
-        other = SSO(str(Path(self.temp.name)/'prod.sqlite'), 'https://auth.cirenjhong.com', 'array', 'https://array.cirenjhong.com', client_secret=self.provider.client_secret, scopes='email profile')
+        other = SSO(str(Path(self.temp.name)/'prod.sqlite'), 'https://auth.cirenjhong.com', 'array', 'https://array.cirenjhong.com', client_secret=self.provider.client_secret)
         self.addCleanup(other.close)
         self.assertEqual(other.redirect_uri, 'https://array.cirenjhong.com/auth/callback')
         cookie = other.cookie(other.cookie_name, 'opaque', 900)
@@ -242,19 +242,14 @@ class SSOTest(unittest.TestCase):
             with self.subTest(origin=origin), self.assertRaises(ValueError):
                 SSO(':memory:', 'https://auth.cirenjhong.com', 'array', origin)
 
-    def test_optional_scopes_default_openid_and_explicit_selection(self):
-        for configured, expected in [('', 'openid'), ('email', 'openid email'),
-                                     ('profile', 'openid profile'),
-                                     ('email profile openid email', 'openid email profile')]:
-            with self.subTest(scopes=configured):
-                instance = SSO(str(Path(self.temp.name)/'scope.sqlite'), self.provider.issuer,
-                               'array', 'http://127.0.0.1:8082', True,
-                               client_secret=self.provider.client_secret, scopes=configured)
-                try:
-                    url, _ = instance.begin(None)
-                    self.assertEqual(parse_qs(urlsplit(url).query)['scope'], [expected])
-                finally:
-                    instance.close()
+    def test_only_openid_required_accepts_data_from_sso(self):
+        for profile in [self.provider.profile.copy(), {'sub': 'usr_test'}]:
+            self.provider.profile = profile
+            url, cookie = self.auth.begin(None)
+            self.assertEqual(parse_qs(urlsplit(url).query)['scope'], ['openid'])
+            session = self.auth.session(self.auth.callback(cookie, self.provider.authorize(url))[0])
+            self.assertEqual(session['user'], {'sub': 'usr_test', 'email': profile.get('email', ''),
+                                              'name': profile.get('name', '')})
 
     def test_required_client_secret_and_wrong_secret_rejected(self):
         for secret in ('', '   ', None):
@@ -292,7 +287,7 @@ class SSOTest(unittest.TestCase):
             self.auth.db.execute("UPDATE sessions SET token='old-access-token'")
         self.auth.close()
         self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True,
-                        client_secret=self.provider.client_secret, scopes='email profile')
+                        client_secret=self.provider.client_secret)
         self.assertIsNone(self.auth.db.execute('SELECT token FROM sessions').fetchone()[0])
         self.assertEqual(self.auth.session(cookie)['user']['sub'], 'usr_test')
 
