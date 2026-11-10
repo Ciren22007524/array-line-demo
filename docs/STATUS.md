@@ -284,3 +284,20 @@ workerd 打包／runtime 與 Chromium 的 Python-only 登入、個人資料、�
 登入前／後的 Python 與 Worker 正常 HTML 另做逐字比對，結果完全相同；原 Java／Python 主程式整合仍通過。
 畫面與驗證流程已完成本機驗收；尚未選擇 Python 主機，不變更正式 Cloudflare／DNS。
 Python 暫為一般錯誤碼，未移植 Worker 原生限流；詳細部署界線見 python-sso-test.md。
+
+## 2026-11-10：依使用者要求改用 Flask＋Authlib 從簡
+
+以 Authlib 的 Flask 整合取代低階 OAuth2Session、自寫 state／PKCE 保存、JWT／JWKS 驗證及 SQLite 登入交易。
+登入核心為 OAuth.register、authorize_redirect、authorize_access_token、userinfo；測試頁與主程式共用。
+Flask-Session＋CacheLib 管理伺服器端 session，Cookie 只有隨機 SID，沒有新增必填變數。
+登入後旋轉 SID，登出撤銷舊 Cookie，保留 Origin／CSRF 與效期檢查；不保存 token。
+移除自訂 HTTP handler，Flask 提供原 API；版型與登入後畫面不變。
+
+原 auth.py 約 200 行精簡為約 80 行（含設定、session 與資料檢查），OIDC 標準流程交給套件。
+session 改為私有檔案目錄，Compose／CLI 使用 --session-directory；不沿用或刪除舊 auth.sqlite。
+使用者升級後重新登入，Cloudflare 原測試 Worker 與正式環境均未切換。
+
+驗證：9 組 Flask OIDC 測試（含多組錯誤 state／issuer／nonce／audience／簽章與選用資料缺漏情境）、
+4 組測試頁、13 組監控與真實 Java／Flask HTTP 整合通過。另以 Chromium 驗證測試頁與主程式登入、
+UserInfo、FDC hold／release、人工履歷、390px 與登出；pip check、Compose 與 CLI 檢查通過。
+Cookie 只保存 SID，不保存 token；唯讀請求不刷新／重寫 session，保持到期與登出撤銷行為。

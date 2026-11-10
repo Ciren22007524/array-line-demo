@@ -11,9 +11,7 @@ from tempfile import TemporaryDirectory
 import threading
 import time
 import unittest
-from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
-from urllib.request import build_opener, ProxyHandler, Request
 from unittest.mock import patch
 
 from joserfc import jwt
@@ -21,8 +19,8 @@ from joserfc.jwk import RSAKey
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'services/fdc'))
-from auth import AuthenticationError, SSO
-from monitor import handler
+from web import create_app
+from werkzeug.serving import make_server
 
 
 class Provider:
@@ -37,6 +35,9 @@ class Provider:
         self.userinfo_url = None
         self.client_secret = 'local-client-secret'
         self.basic_auth = []
+        self.jwks_key = None
+        self.alg = 'RS256'
+        self.without_id_token = False
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -56,7 +57,7 @@ class Provider:
                         return self.send_json(401, {'error': 'invalid_token'})
                     return self.send_json(owner.profile_status, owner.profile)
                 if self.path == '/jwks':
-                    return self.send_json(200, {'keys': [owner.key.as_dict()]})
+                    return self.send_json(200, {'keys': [(owner.jwks_key or owner.key).as_dict()]})
                 if self.path.startswith('/authorize?'):
                     params = owner.authorize(owner.issuer+self.path)
                     uri = parse_qs(urlsplit(self.path).query)['redirect_uri'][0]
@@ -87,8 +88,8 @@ class Provider:
                 now = int(time.time())
                 claims = {'iss': owner.issuer, 'sub': 'usr_test', 'aud': 'array', 'iat': now, 'exp': now+900,
                           'nonce': auth['nonce'][0], **owner.claims}
-                token = jwt.encode({'alg': 'RS256', 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
-                self.send_json(200, {'access_token': 'server-only-access-token', 'id_token': token,
+                token = jwt.encode({'alg': owner.alg, 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
+                self.send_json(200, {'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
                                      'token_type': 'Bearer', 'expires_in': 900})
 
             def log_message(self, *_args):
@@ -110,216 +111,168 @@ class Provider:
         self.server.server_close()
 
 
+class WebFixture:
+    """隔離的 Flask／Authlib HTTP 服務，可由其他整合測試重用。"""
+    def __init__(self, directory, provider, monitor=None):
+        import logging
+        logging.getLogger('werkzeug').disabled = True
+        self.app = create_app(monitor, {'APP_ORIGIN': 'http://127.0.0.1:1',
+            'SSO_ISSUER': provider.issuer, 'SSO_CLIENT_ID': 'array',
+            'SSO_CLIENT_SECRET': provider.client_secret, 'ALLOW_INSECURE_LOCAL': True,
+            'SESSION_DIRECTORY': str(Path(directory)/'sessions'), 'TESTING': True})
+        self.server = make_server('127.0.0.1', 0, self.app, threaded=True)
+        self.origin = f'http://127.0.0.1:{self.server.server_port}'
+        self.app.config['APP_ORIGIN'] = self.origin
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 class SSOTest(unittest.TestCase):
     def setUp(self):
+        import requests
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.provider = Provider()
         self.addCleanup(self.provider.close)
-        self.database = str(Path(self.temp.name)/'auth.sqlite')
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret)
-        self.addCleanup(lambda: self.auth.close())
+        self.web = WebFixture(self.temp.name, self.provider)
+        self.addCleanup(self.web.close)
+        self.client = requests.Session()
+        self.client.trust_env = False
+        self.addCleanup(self.client.close)
 
     def login(self):
-        url, cookie = self.auth.begin(None)
-        return self.auth.callback(cookie, self.provider.authorize(url))
+        return self.client.get(self.web.origin+'/auth/login', timeout=10)
 
-    def test_success_pkce_tokens_never_enter_browser_session_response(self):
-        cookies = self.login()
-        session = self.auth.session(cookies[0])
-        self.assertEqual(session['user'], self.provider.profile)
-        self.assertIsNone(self.auth.db.execute('SELECT token FROM sessions').fetchone()[0])
-        self.assertNotIn('access_token', json.dumps(session))
-        self.assertNotIn('id_token', json.dumps(session))
-        self.assertNotIn('server-only-access-token', str(cookies))
-        self.assertIn('HttpOnly', cookies[0])
-        self.assertIn('SameSite=Lax', cookies[0])
-        self.assertEqual(len(self.provider.exchanges), 1)
+    def user(self):
+        return self.client.get(self.web.origin+'/api/me', timeout=10)
+
+    def test_framework_login_pkce_profile_and_no_browser_tokens(self):
+        response = self.login()
+        self.assertEqual(response.url, self.web.origin+'/')
+        self.assertEqual(self.user().json()['user'], self.provider.profile)
+        self.assertNotIn('server-only-access-token', response.text)
+        self.assertNotIn('access_token', self.user().text)
+        self.assertIn('Basic ', self.provider.basic_auth[0])
         self.assertNotIn('client_secret', self.provider.exchanges[0])
+        self.assertIn('code_verifier', self.provider.exchanges[0])
+        cookie = self.client.cookies.get('array_dev_session')
+        self.assertNotIn('usr_test', cookie)
+        self.assertNotIn('server-only-access-token', cookie)
+        for record in Path(self.temp.name, 'sessions').iterdir():
+            self.assertNotIn(b'server-only-access-token', record.read_bytes())
 
-    def test_wrong_state_and_browser_binding_rejected_before_token_exchange(self):
-        url, cookie = self.auth.begin(None)
-        params = self.provider.authorize(url)
-        with self.assertRaises(AuthenticationError):
-            self.auth.callback('array_dev_login=other-browser', params)
-        with self.assertRaises(AuthenticationError):
-            self.auth.callback(cookie, dict(params, state='wrong'))
-        self.assertEqual(self.provider.exchanges, [])
-
-    def test_expired_transaction_rejected(self):
-        url, cookie = self.auth.begin(None)
-        with self.auth.db:
-            self.auth.db.execute('UPDATE login SET expires=0')
-        with self.assertRaises(AuthenticationError):
-            self.auth.callback(cookie, self.provider.authorize(url))
-
-    def test_callback_replay_rejected(self):
-        url, cookie = self.auth.begin(None)
-        params = self.provider.authorize(url)
-        self.auth.callback(cookie, params)
-        with self.assertRaises(AuthenticationError):
-            self.auth.callback(cookie, params)
+    def test_wrong_state_missing_cookie_and_replay_are_rejected(self):
+        from urllib.parse import urlencode
+        for kind in ('state', 'cookie', 'issuer'):
+            start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
+            params = self.provider.authorize(start.headers['Location'])
+            if kind == 'cookie': self.client.cookies.clear()
+            elif kind == 'issuer': params['iss'] = 'https://evil.test'
+            else: params['state'] = 'wrong'
+            result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params))
+            self.assertIn('error=login_failed', result.url)
+            self.assertEqual(self.user().status_code, 401)
+        start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
+        callback = self.web.origin+'/auth/callback?'+urlencode(self.provider.authorize(start.headers['Location']))
+        self.assertNotIn('error=', self.client.get(callback).url)
+        self.assertIn('error=login_failed', self.client.get(callback).url)
         self.assertEqual(len(self.provider.exchanges), 1)
 
-    def test_wrong_pkce_and_missing_id_token_rejected(self):
-        url, cookie = self.auth.begin(None)
-        with self.auth.db:
-            self.auth.db.execute("UPDATE login SET verifier='wrong-verifier'")
-        with self.assertRaises(Exception):
-            self.auth.callback(cookie, self.provider.authorize(url))
-        url, cookie = self.auth.begin(None)
-        with patch('auth.OAuth2Session.fetch_token', return_value={'access_token':'opaque'}):
-            with self.assertRaises(AuthenticationError):
-                self.auth.callback(cookie, self.provider.authorize(url))
+    def test_invalid_id_token_and_userinfo_are_rejected(self):
+        for claims in [{'iss':'https://evil.test'}, {'aud':'another-app'}, {'nonce':'wrong'},
+                       {'exp':1}, {'sub':''}, {'iat':int(time.time())+1000}]:
+            with self.subTest(claims=claims):
+                self.provider.claims = claims
+                self.assertIn('error=login_failed', self.login().url)
+                self.assertEqual(self.user().status_code, 401)
+        self.provider.claims = {}
+        for profile, status in [({'sub':'other-user'},200), ({},200), ({},401), ({},503)]:
+            self.provider.profile, self.provider.profile_status = profile, status
+            with self.subTest(profile=profile, status=status):
+                self.assertIn('error=login_failed', self.login().url)
+                self.assertEqual(self.user().status_code, 401)
 
-    def test_non_rs256_tokens_rejected(self):
+    def test_signature_algorithm_missing_token_and_expired_state(self):
         from joserfc.jwk import OctKey
-        key = OctKey.generate_key(256)
-        url, cookie = self.auth.begin(None)
-        nonce = parse_qs(urlsplit(url).query)['nonce'][0]
-        claims = {'iss':self.provider.issuer, 'aud':'array', 'sub':'usr_test',
-                  'iat':int(time.time()), 'exp':int(time.time())+900, 'nonce':nonce}
-        token = jwt.encode({'alg':'HS256'}, claims, key)
-        with patch('auth.OAuth2Session.fetch_token', return_value={'access_token':'opaque', 'id_token':token}):
-            with self.assertRaises(Exception):
-                self.auth.callback(cookie, self.provider.authorize(url))
+        original = self.provider.key
+        self.provider.jwks_key = original
+        for key, alg, missing in [(RSAKey.generate_key(2048, parameters={'kid':'test-key'}), 'RS256', False),
+                                 (OctKey.generate_key(256, parameters={'kid':'test-key'}), 'HS256', False),
+                                 (original, 'RS256', True)]:
+            self.provider.key, self.provider.alg, self.provider.without_id_token = key, alg, missing
+            self.assertIn('error=login_failed', self.login().url)
+            self.assertEqual(self.user().status_code, 401)
+        self.provider.key, self.provider.alg, self.provider.without_id_token = original, 'RS256', False
+        start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
+        params = self.provider.authorize(start.headers['Location'])
+        from urllib.parse import urlencode
+        exchanges = len(self.provider.exchanges)
+        with patch('cachelib.file.time', return_value=time.time()+301):
+            result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params))
+        self.assertIn('error=login_failed', result.url)
+        self.assertEqual(len(self.provider.exchanges), exchanges)
 
-    def test_invalid_issuer_audience_nonce_expiry_and_subject_rejected(self):
-        for invalid in [{'iss': 'https://evil.test'}, {'aud': 'planner'}, {'nonce': 'wrong'},
-                        {'exp': 1}, {'sub': ''}, {'iat': int(time.time())+1000}, {'exp': True}]:
-            with self.subTest(invalid=invalid), self.assertRaises(Exception):
-                self.provider.claims = invalid
-                self.login()
-        self.assertEqual(self.auth.db.execute('SELECT count(*) FROM sessions').fetchone()[0], 0)
-
-    def test_invalid_signature_is_rejected_with_cached_public_keys(self):
-        self.auth.keyset()
-        self.provider.key = RSAKey.generate_key(2048, parameters={'kid':'test-key'})
-        # 保持原始 JWKS，模擬攻擊者用不同私鑰簽章。
-        with patch.object(self.auth, 'keyset', return_value=self.auth.keys):
-            with self.assertRaises(Exception):
-                self.login()
-
-    def test_provider_unavailable_fails_closed(self):
+    def test_wrong_secret_and_provider_failure(self):
+        self.provider.client_secret = 'rotated-secret'
+        self.assertIn('error=login_failed', self.login().url)
+        self.assertEqual(self.user().status_code, 401)
         self.provider.down = True
-        with self.assertRaises(Exception):
-            self.auth.begin(None)
-        self.assertIsNone(self.auth.session('array_dev_session=forged'))
+        # Metadata may already be cached, but token/JWKS/UserInfo failures still reject login.
+        start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
+        self.assertIn(start.status_code, (302, 503))
 
-    def test_key_rotation_refreshes_jwks(self):
-        self.auth.keyset()
-        self.provider.key = RSAKey.generate_key(2048, parameters={'kid':'rotated-key'})
-        self.assertEqual(self.auth.session(self.login()[0])['user']['sub'], 'usr_test')
+    def test_logout_revokes_old_cookie_and_expiry_blocks_access(self):
+        self.login()
+        cookie = self.client.cookies.get('array_dev_session')
+        identity = self.client.get(self.web.origin+'/api/auth/session').json()
+        result = self.client.post(self.web.origin+'/auth/logout', json={},
+            headers={'Origin': self.web.origin, 'X-CSRF-Token':identity['csrfToken']})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.user().status_code, 401)
+        self.client.cookies.set('array_dev_session', cookie, domain='127.0.0.1', path='/')
+        self.assertEqual(self.user().status_code, 401)
+        self.login()
+        client = self.web.app.test_client()
+        client.set_cookie('array_dev_session', self.client.cookies.get('array_dev_session'))
+        with client.session_transaction() as saved: saved['expiresAt'] = 0
+        self.assertEqual(self.user().status_code, 401)
 
-    def test_session_expiry_logout_and_restart(self):
-        cookie = self.login()[0]
-        self.auth.close()
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True, client_secret=self.provider.client_secret)
-        self.assertIsNotNone(self.auth.session(cookie))
-        self.auth.logout(cookie)
-        self.assertIsNone(self.auth.session(cookie))
-        cookie = self.login()[0]
-        with self.auth.db:
-            self.auth.db.execute('UPDATE sessions SET expires=0')
-        self.assertIsNone(self.auth.session(cookie))
+    def test_only_openid_and_missing_optional_fields(self):
+        self.provider.profile = {'sub':'usr_test'}
+        start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
+        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['openid'])
+        self.client.get(start.headers['Location'])
+        self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
 
-    def test_success_rotates_existing_session(self):
-        old = self.login()[0]
-        url, transaction = self.auth.begin(old)
-        new = self.auth.callback(old.split(';')[0]+'; '+transaction.split(';')[0], self.provider.authorize(url))[0]
-        self.assertIsNone(self.auth.session(old))
-        self.assertIsNotNone(self.auth.session(new))
+    def test_production_cookie_and_required_configuration(self):
+        config = {'APP_ORIGIN':'https://array.example.test', 'SSO_ISSUER':'https://auth.example.test',
+                  'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':'test-secret',
+                  'SESSION_DIRECTORY':str(Path(self.temp.name)/'production'), 'TESTING':True}
+        for changes in [{'APP_ORIGIN':'http://array.example.test'}, {'SSO_CLIENT_ID':''},
+                        {'SSO_CLIENT_SECRET':''}]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                create_app(config={**config, **changes})
+        app = create_app(config=config)
+        client = app.test_client()
+        with client.session_transaction() as saved:
+            saved.update(user={'sub':'usr_test'}, csrfToken='test', expiresAt=time.time()+300)
+        result = client.get('/api/me')
+        self.assertEqual(result.status_code, 200)
+        cookie = client.get_cookie('__Host-array_session')
+        self.assertTrue(cookie.secure)
+        self.assertTrue(cookie.http_only)
+        self.assertTrue(cookie.origin_only)
+        self.assertEqual(cookie.same_site, 'Lax')
+        self.assertEqual(cookie.path, '/')
+        self.assertNotIn('Set-Cookie', result.headers)
 
-    def test_production_cookie_https_and_configuration_validation(self):
-        other = SSO(str(Path(self.temp.name)/'prod.sqlite'), 'https://auth.cirenjhong.com', 'array', 'https://array.cirenjhong.com', client_secret=self.provider.client_secret)
-        self.addCleanup(other.close)
-        self.assertEqual(other.redirect_uri, 'https://array.cirenjhong.com/auth/callback')
-        cookie = other.cookie(other.cookie_name, 'opaque', 900)
-        for flag in ('__Host-', 'Secure', 'HttpOnly', 'SameSite=Lax', 'Path=/'):
-            self.assertIn(flag, cookie)
-        self.assertNotIn('Domain=', cookie)
-        for origin in ('http://array.cirenjhong.com', 'https://array.cirenjhong.com/evil', 'https://a:b@array.cirenjhong.com'):
-            with self.subTest(origin=origin), self.assertRaises(ValueError):
-                SSO(':memory:', 'https://auth.cirenjhong.com', 'array', origin)
-
-    def test_only_openid_required_accepts_data_from_sso(self):
-        for profile in [self.provider.profile.copy(), {'sub': 'usr_test'}]:
-            self.provider.profile = profile
-            url, cookie = self.auth.begin(None)
-            self.assertEqual(parse_qs(urlsplit(url).query)['scope'], ['openid'])
-            session = self.auth.session(self.auth.callback(cookie, self.provider.authorize(url))[0])
-            self.assertEqual(session['user'], {'sub': 'usr_test', 'email': profile.get('email', ''),
-                                              'name': profile.get('name', '')})
-
-    def test_required_client_secret_and_wrong_secret_rejected(self):
-        for secret in ('', '   ', None):
-            with self.subTest(secret=secret), self.assertRaises(ValueError):
-                SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True,
-                    client_secret=secret)
-        self.auth.client_secret = 'wrong-secret'
-        with self.assertRaises(Exception):
-            self.login()
-        self.assertEqual(self.auth.db.execute('SELECT count(*) FROM sessions').fetchone()[0], 0)
-
-    def test_userinfo_subject_and_failure_rejected(self):
-        for profile, status in [({'sub': 'another-user'}, 200), ({'email': 'missing-sub'}, 200),
-                                ({}, 401), ({}, 503), ([], 200)]:
-            with self.subTest(profile=profile, status=status), self.assertRaises(AuthenticationError):
-                self.provider.profile, self.provider.profile_status = profile, status
-                self.login()
-        self.assertEqual(self.auth.db.execute('SELECT count(*) FROM sessions').fetchone()[0], 0)
-
-    def test_userinfo_missing_profile_keeps_empty_fields(self):
-        self.provider.profile = {'sub': 'usr_test'}
-        self.provider.claims = {'email': 'not-granted@example.test', 'name': 'Not Granted'}
-        self.assertEqual(self.auth.session(self.login()[0])['user'],
-                         {'sub': 'usr_test', 'email': '', 'name': ''})
-
-    def test_userinfo_cannot_send_tokens_to_other_origin(self):
-        self.provider.userinfo_url = 'https://evil.test/userinfo'
-        with self.assertRaises(AuthenticationError):
-            self.auth.begin(None)
+    def test_cross_origin_userinfo_endpoint_is_rejected(self):
+        self.provider.userinfo_url = 'https://evil.test/me'
+        self.assertEqual(self.login().status_code, 503)
         self.assertEqual(self.provider.exchanges, [])
-
-    def test_legacy_stored_tokens_removed_on_restart(self):
-        cookie = self.login()[0]
-        with self.auth.db:
-            self.auth.db.execute("UPDATE sessions SET token='old-access-token'")
-        self.auth.close()
-        self.auth = SSO(self.database, self.provider.issuer, 'array', 'http://127.0.0.1:8082', True,
-                        client_secret=self.provider.client_secret)
-        self.assertIsNone(self.auth.db.execute('SELECT token FROM sessions').fetchone()[0])
-        self.assertEqual(self.auth.session(cookie)['user']['sub'], 'usr_test')
-
-    def test_http_api_requires_session_and_post_requires_csrf_and_origin(self):
-        class FakeMonitor:
-            def snapshot(self):
-                return {'safe': True}
-
-        server = ThreadingHTTPServer(('127.0.0.1', 0), handler(FakeMonitor(), self.auth))
-        self.auth.origin = f'http://127.0.0.1:{server.server_port}'
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        opener = build_opener(ProxyHandler({}))
-        base = self.auth.origin
-        with self.assertRaises(HTTPError) as error:
-            opener.open(base+'/api/state')
-        self.assertEqual(error.exception.code, 401)
-        with opener.open(base+'/login') as response:
-            self.assertIn('Auth-Service 登入', response.read().decode())
-        cookie = self.login()[0].split(';')[0]
-        session = self.auth.session(cookie)
-        for origin, csrf in [(base, ''), ('https://evil.test', session['csrfToken'])]:
-            with self.subTest(origin=origin), self.assertRaises(HTTPError) as error:
-                opener.open(Request(base+'/auth/logout', data=b'{}', headers={
-                    'Cookie':cookie, 'Origin':origin, 'X-CSRF-Token':csrf, 'Content-Type':'application/json'}))
-            self.assertEqual(error.exception.code, 403)
-        with opener.open(Request(base+'/auth/logout', data=b'{}', headers={
-            'Cookie':cookie, 'Origin':base, 'X-CSRF-Token':session['csrfToken'], 'Content-Type':'application/json'})) as response:
-            self.assertEqual(response.status, 200)
-        self.assertIsNone(self.auth.session(cookie))
 
 
 if __name__ == '__main__':

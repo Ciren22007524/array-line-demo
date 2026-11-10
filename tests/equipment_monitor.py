@@ -1,19 +1,15 @@
 """Deterministic domain, persistence and HTTP tests; no network or production data."""
 
 from copy import deepcopy
-from http.server import ThreadingHTTPServer
-import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-import threading
 import unittest
-from urllib.error import HTTPError
-from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'services/fdc'))
-from monitor import Conflict, Monitor, handler
+from monitor import Conflict, Monitor
+from web import create_app
 from rules import DEFAULT_LIMITS, limits, measurement
 
 
@@ -200,31 +196,26 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(sum(path.endswith('/pass') for path, _ in self.mes.calls), 1)
 
     def test_http_serves_ui_rejects_cross_origin_and_bad_payload(self):
-        class TestAuth:
-            def session(self, _header):
-                return {'user': {'sub': 'test-operator'}, 'csrfToken': 'test-csrf'}
-        auth = TestAuth()
-        server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.monitor, auth))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        opener = build_opener(ProxyHandler({}))
-        base = f'http://127.0.0.1:{server.server_port}'
-        auth.origin = base
-        with opener.open(base) as response:
-            self.assertIn('流片監控', response.read().decode())
-            self.assertIn("frame-ancestors 'none'", response.headers['Content-Security-Policy'])
-        with opener.open(base + '/api/state') as response:
-            self.assertEqual(json.load(response)['mode'], 'SIMULATION')
+        import time
+        base = 'https://array.example.test'
+        app = create_app(self.monitor, {'APP_ORIGIN':base, 'SSO_ISSUER':'https://auth.example.test',
+            'SSO_CLIENT_ID':'test', 'SSO_CLIENT_SECRET':'test-secret',
+            'SESSION_DIRECTORY':str(Path(self.temp.name)/'sessions'), 'TESTING':True})
+        client = app.test_client()
+        with client.session_transaction() as saved:
+            saved.update(user={'sub':'test-operator'}, csrfToken='test-csrf', expiresAt=time.time()+300)
+        response = client.get('/')
+        self.assertIn('流片監控', response.text)
+        self.assertIn("frame-ancestors 'none'", response.headers['Content-Security-Policy'])
+        response.close()
+        self.assertEqual(client.get('/api/state').json['mode'], 'SIMULATION')
         for data, headers, expected in [
             (b'{}', {'Content-Type':'application/json', 'Origin':'http://evil.test'}, 403),
             (b'{}', {'Content-Type':'text/plain', 'Origin':base, 'X-CSRF-Token':'test-csrf'}, 415),
             (b'[]', {'Content-Type':'application/json', 'Origin':base, 'X-CSRF-Token':'test-csrf'}, 400),
         ]:
-            with self.subTest(expected=expected), self.assertRaises(HTTPError) as error:
-                opener.open(Request(base+'/api/commands/start', data=data, headers=headers))
-            self.assertEqual(error.exception.code, expected)
+            with self.subTest(expected=expected):
+                self.assertEqual(client.post('/api/commands/start', data=data, headers=headers).status_code, expected)
 
     def test_database_integrity(self):
         self.command('start')

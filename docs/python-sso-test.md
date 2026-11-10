@@ -1,70 +1,60 @@
-# Python SSO 測試入口
+# Python SSO 測試
 
-以 Python 提供目前的 SSO 登入／成功畫面，不啟動 Java MES 或機台模擬器。
-入口為 `services/fdc/sso_test.py`，所有 OIDC、UserInfo、SQLite session 都沿用主程式的
-`services/fdc/auth.py`；登入／回呼／Origin／CSRF 驗證沿用既有 HTTP handler，不另寫第三套 OIDC。
+使用 Flask＋Authlib，與完整主程式共用同一份登入整合。畫面沿用目前的 SSO 卡片。
 
-Worker 與 Python 共用 `apps/sso-test/page.json` 的 HTML／CSS 版型，保留使用者指定的文字、圖標與欄位。
-版型中的「Cloudflare SSO 測試入口」是既有畫面文案，不代表 Python 執行於 Workers。
+## 串接在哪裡
 
-## 設定與啟動
+`services/fdc/auth.py` 的核心是：
 
-需求：Python 3.11+，不需要 Node.js、Java 或 `MES_SERVICE_TOKEN`。
-由執行環境安全注入以下變數，密鑰不寫入指令、Git 或聊天：
+```python
+sso = OAuth(app).register(
+    'sso',
+    client_id=client_id,
+    client_secret=client_secret,
+    server_metadata_url=issuer + '/.well-known/openid-configuration',
+    client_kwargs={'scope': 'openid', 'code_challenge_method': 'S256',
+                   'token_endpoint_auth_method': 'client_secret_basic'},
+)
 
-| 變數 | 值 |
-| --- | --- |
-| `APP_ORIGIN` | 對外 HTTPS origin，例如 `https://array.cirenjhong.com` |
-| `SSO_ISSUER` | `https://auth.cirenjhong.com` |
-| `SSO_CLIENT_ID` | 已註冊後端 client ID |
-| `SSO_CLIENT_SECRET` | 同一 client 的 secret |
+# 登入：Authlib 建立 state、nonce、PKCE，並導向 SSO。
+return sso.authorize_redirect(origin + '/auth/callback')
 
-固定只請求 `openid`；SSO UserInfo 提供 Email／姓名就顯示，沒有不阻擋登入。
-不需要 scope 變數。回呼固定為 `${APP_ORIGIN}/auth/callback`。
+# 回呼：Authlib 換碼並驗證 ID token、state 與 nonce。
+token = sso.authorize_access_token()
+user = sso.userinfo(token=token)
+```
+
+實際程式另保留本站 session、UserInfo sub 核對及錯誤處理；沒有自行實作 JWT 解碼、JWKS 快取或 SQL 登入交易。
+`services/fdc/web.py` 提供頁面與 API；`services/fdc/sso_test.py` 只是啟動入口。
+
+## 執行
+
+需求：Python 3.11+。只測登入不需要 Node.js、Java 或 MES。
+由環境注入 `APP_ORIGIN`、`SSO_ISSUER`、`SSO_CLIENT_ID`、`SSO_CLIENT_SECRET`，沿用原本名稱。
+不需要額外的 scope 或 session secret 變數。
 
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r services/fdc/requirements.txt
-# 環境已注入設定後：
 .venv/bin/python services/fdc/sso_test.py
 ```
 
-預設監聽 `127.0.0.1:8083`，SQLite 放 `data/sso-test.sqlite`。
-可用 `--host`、`--port`、`--auth-database` 調整。
-一般測試可執行 `.venv/bin/python tests/python_sso_page.py`，使用隔離 provider／模擬 Google，不需正式帳號或 secret。
+預設 `127.0.0.1:8083`。可用 `--host`、`--port`、`--session-directory` 調整。
+或執行 `docker compose -f compose.sso.yaml up --build -d`，只啟動 Python。
 
-正式 SSO 的回呼須與登記完全相同；直接在本機 HTTP 登入不代表正式 client 已允許 localhost。
-`SSO_ALLOW_INSECURE_LOCAL=1` 只供已明確設定的 loopback 開發／測試，不能讓公開來源降級 HTTP。
+## 保留的行為
 
-## 只部署 Python 的 Compose
+- 固定只要求 `openid`；SSO 有回 Email／姓名就顯示，沒有也能登入。
+- callback 為 `${APP_ORIGIN}/auth/callback`，與 auth-service 註冊完全一致。
+- Cookie 只保存 Flask-Session 產生的隨機 SID，登入資料由 CacheLib 放在伺服器端檔案。
+- 不把 access／ID token 放進 Cookie 或保存到 session；登出刪除伺服器 session，舊 Cookie 隨即失效。
+- 登入後旋轉 SID；交易由 Authlib 管理，五分鐘到期；本站 session 最多一小時且不超過 ID token 效期。
+- HTML 表單／JSON 操作維持 Origin 與 CSRF 檢查。
+- `/api/me` 回使用者及效期；登入／失敗／登出畫面不變，不提供 MES 操作。
 
-注入相同設定或提供已忽略的 `.env` 後：
+session 目錄預設 `data/sessions`，Compose 為 `/data/sessions`，需持久保存並限制存取。
+這次不沿用舊 `auth.sqlite` session，升級後重新登入即可；不自動刪除舊資料庫或備份。
+HTTP loopback 測試仍需明確的 `SSO_ALLOW_INSECURE_LOCAL=1`；正式 origin 使用 HTTPS。
 
-```sh
-docker compose -f compose.sso.yaml up --build -d
-```
-
-此檔案只啟動 Python，不讀取主程式 Compose 的 Java／MES 設定。
-服務只公開本機 `127.0.0.1:8083`，由 HTTPS 代理將完整 origin（含 `/auth/*`、`/api/me`）導到 Python。
-`sso-test-data` 保存登入交易與 session；不要以 `down -v` 清除希望保留的 volume。
-
-## 行為
-
-- `/`：未登入顯示原登入卡片；登入後顯示固定 ID、Email、姓名及「登出本站」。
-- `/auth/login`、`/auth/callback`：沿用 Python 的 Basic + PKCE、RS256／claims 驗證與同 sub UserInfo。
-- `/api/me`：登入後只回 user 與 expiresAt；未登入回 401，不回傳 token。
-- `/auth/logout`：原生 HTML 表單 POST，需正確 Origin 與 CSRF，成功撤銷本站 session 並回首頁。
-- `/health`、`/favicon.svg`：健康檢查及網站圖標。
-- 不提供 MES／產線 API，`/api/state` 與機台操作回 404。
-- 不在瀏覽器儲存 token；Python 未取得／驗證資料時仍保留原有拒絕機制。
-- Python 回呼錯誤目前顯示一般 `SSO_LOGIN_FAILED`，Worker 的詳細錯誤分類與原生 Rate Limiting bindings 未搬入 Python。
-
-## 從 Worker 切換
-
-同一正式 origin 與 callback 不變時，可以沿用同一個註冊，不需重建 client ID／secret。
-先在選定的 Python 主機注入設定並驗收，再把該 origin 完整切到 Python；不要讓登入與 callback 分別落在不同後端。
-兩者不共用 session，切換後須重新登入。Cloudflare 的 DNS／HTTPS 代理可繼續放在前方，
-但目前 Worker custom domain 綁定與後端路由須在切換時一併調整。
-
-本次只完成程式與本機驗收，尚未選擇 Python 主機或更動正式域名。
-`npm run deploy` 仍部署舊 Worker，不會自動改為 Python；此 Python 使用一般 Python／容器執行環境。
+本機驗證：`tests/sso.py`、`tests/python_sso_page.py`，使用隔離 provider／模擬 Google。
+尚未選擇 Python 主機或切換正式網域；`npm run deploy` 仍部署原 Worker。
