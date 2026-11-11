@@ -40,7 +40,8 @@ try:
                 pass
             time.sleep(1)
         else:
-            raise RuntimeError('Python Worker startup timed out')
+            log.seek(0)
+            raise RuntimeError('Python Worker startup timed out: '+log.read()[-18000:])
         if process.poll() is not None:
             log.seek(0)
             raise RuntimeError(log.read()[-18000:])
