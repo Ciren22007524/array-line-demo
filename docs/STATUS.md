@@ -345,3 +345,24 @@ Worker Custom Domain 切換與回退，以及備份搬遷。提醒本機停機�
 兩種 Compose 組合解析通過。cloudflared 2026.10.2 映像已下載並實際執行 --version。
 本機 Python Docker build 遭執行環境磁碟限制，已清理暫存；CI 新增映像建置與兩入口實際啟動／資產／API 驗證。
 公開 Tunnel 端到端仍需使用者在 Cloudflare 建立 connector 與切換 hostname；不能以本機代理測試宣稱已對外上線。
+
+## 2026-11-11：更正 Flask／Workers 支援，新增共用 Python Workers SSO 入口
+
+先前將 Flask 判定為不能直接部署 Workers 不正確。官方已提供 WSGI adaptor；本次依使用者指示實際適配，
+不將 Tunnel 當作唯一方式，也不新增另一套 JavaScript 登入。
+cloudflare/python-app 的入口打包共用 web.py／auth.py／pages.py，主機版仍用原 Waitress 啟動。
+新增 SQL JSON cache 與 D1 migration，透過既有 CacheLib 介面保存 session／OIDC state；主機原檔案後端不變。
+保留 openid-only、PKCE、Basic、UserInfo sub、CSRF、SID 旋轉與登出撤銷，不把 token 放入瀏覽器。
+
+實際相容性修復：cryptography 在啟動期呼叫 entropy 會讓 runtime panic，改在請求 context 內載入，
+不假造 entropy、不跳過簽章；D1 Row／null 在 runtime 會轉為 Python 值，轉接處兼容這些值。
+頁面 JSON／favicon 由 build script 從原資產產生 Python bundle，沒有第二份手工維護的頁面。
+
+CI 已在真實 workerd／Pyodide／D1 測通 PKCE、Basic、UserInfo、openid-only、登出與 Cookie 重放拒絕；
+並持續驗證主機版與 Docker。追加 runtime 重啟持久性、錯誤 nonce／UserInfo sub 的回歸。
+本機受 index.pyodide.org 網域限制，改在 GitHub hosted runner 驗證，不繞過本機網路政策。
+
+這個 Workers 入口目前只提供 SSO 測試，不宣稱完整 Java MES／背景流片模擬已移植。
+完整 Demo 保留 Java 可考慮需付費方案的 Cloudflare Containers，正等待使用者定案。
+未發布新 Worker、建立正式 D1、綁定網域或修改 auth-service；設定不含正式 routes，舊服務暫留回退。
+部署步驟與界線見 docs/python-workers.md。
