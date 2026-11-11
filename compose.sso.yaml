@@ -13,6 +13,7 @@ services:
       SSO_CLIENT_SECRET: ${SSO_CLIENT_SECRET:?Set the backend client secret}
     volumes:
       - sso-test-data:/data
+    restart: unless-stopped
     init: true
     read_only: true
     tmpfs:

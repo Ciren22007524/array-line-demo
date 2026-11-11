@@ -306,11 +306,11 @@ def main():
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
     monitor = Monitor(args.database, MesClient(args.mes_url))
     from web import create_app
-    from werkzeug.serving import make_server
-    import logging
-    logging.getLogger('werkzeug').disabled = True
+    from waitress import create_server
+    from urllib.parse import urlsplit
     app = create_app(monitor, {'SESSION_DIRECTORY': args.session_directory})
-    server = make_server(args.host, args.port, app, threaded=True)
+    server = create_server(app, host=args.host, port=args.port,
+                           url_scheme=urlsplit(app.config['APP_ORIGIN']).scheme)
     stopping = threading.Event()
 
     def loop():
@@ -324,12 +324,12 @@ def main():
     worker.start()
     print(f'Equipment monitor: http://{args.host}:{args.port} (SIMULATION ONLY)', flush=True)
     try:
-        server.serve_forever()
+        server.run()
     except KeyboardInterrupt:
         pass
     finally:
         stopping.set()
-        server.server_close()
+        server.close()
         worker.join(timeout=20)
         if not worker.is_alive():
             monitor.close()
