@@ -359,7 +359,7 @@ cloudflare/python-app 的入口打包共用 web.py／auth.py／pages.py，主機
 頁面 JSON／favicon 由 build script 從原資產產生 Python bundle，沒有第二份手工維護的頁面。
 
 CI 已在真實 workerd／Pyodide／D1 測通 PKCE、Basic、UserInfo、openid-only、登出與 Cookie 重放拒絕；
-並持續驗證主機版與 Docker。追加 runtime 重啟持久性、錯誤 nonce／UserInfo sub 的回歸。
+並持續驗證主機版與 Docker。runtime 重啟持久性、錯誤 nonce／UserInfo sub 的回歸也已通過。
 本機受 index.pyodide.org 網域限制，改在 GitHub hosted runner 驗證，不繞過本機網路政策。
 
 這個 Workers 入口目前只提供 SSO 測試，不宣稱完整 Java MES／背景流片模擬已移植。
