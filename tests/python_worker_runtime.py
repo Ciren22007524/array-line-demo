@@ -1,0 +1,81 @@
+"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Flask-OIDC。"""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'tests'))
+from sso import Provider
+
+project = ROOT/'cloudflare/python-app'
+provider = Provider()
+client = requests.Session()
+client.trust_env = False
+origin = 'http://127.0.0.1:8790'
+variables = project/'.dev.vars'
+if variables.exists():
+    raise RuntimeError('Refusing to overwrite an existing .dev.vars file')
+variables.write_text(f'APP_ORIGIN="{origin}"\nSSO_ISSUER="{provider.issuer}"\n'
+                     f'SSO_CLIENT_ID="array"\nSSO_CLIENT_SECRET="{provider.client_secret}"\n'
+                     'SSO_ALLOW_INSECURE_LOCAL="1"\n')
+command = ['uv', 'run', '--directory', str(project), 'pywrangler']
+process = None
+try:
+    subprocess.run(command+['d1','migrations','apply','SESSION_DB','--local'], check=True)
+    with tempfile.TemporaryFile(mode='w+') as log:
+        process = subprocess.Popen(command+['dev','--port','8790'], stdout=log,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+        for attempt in range(180):
+            if process.poll() is not None:
+                break
+            try:
+                if client.get(origin+'/health', timeout=2).status_code == 200:
+                    break
+            except requests.RequestException:
+                pass
+            time.sleep(1)
+        else:
+            raise RuntimeError('Python Worker startup timed out')
+        if process.poll() is not None:
+            log.seek(0)
+            raise RuntimeError(log.read()[-18000:])
+        try:
+            assert 'Cloudflare SSO' in client.get(origin+'/').text
+            assert client.get(origin+'/favicon.svg').status_code == 200
+            response = client.get(origin+'/auth/login', timeout=20)
+            assert response.url == origin+'/', (response.url, response.text)
+            identity = client.get(origin+'/api/auth/session').json()
+            assert identity['user'] == provider.profile, identity
+            assert 'code_verifier' in provider.exchanges[-1]
+            assert provider.basic_auth[-1].startswith('Basic ')
+            assert 'access_token' not in client.get(origin+'/api/me').text
+            sid = client.cookies.get('array_dev_session')
+            result = client.post(origin+'/auth/logout', json={}, headers={
+                'Origin':origin, 'X-CSRF-Token':identity['csrfToken']})
+            assert result.status_code == 200, result.text
+            client.cookies.set('array_dev_session', sid, domain='127.0.0.1', path='/')
+            assert client.get(origin+'/api/me').status_code == 401
+            provider.profile = {'sub':'usr_test'}
+            client.get(origin+'/auth/login', timeout=20)
+            assert client.get(origin+'/api/me').json()['user'] == {'sub':'usr_test','email':'','name':''}
+            print('Actual Python Workers: Flask-OIDC, D1 session/state, PKCE, Basic, profile, logout and openid-only passed')
+        except Exception:
+            log.seek(0)
+            print(log.read()[-18000:])
+            raise
+finally:
+    if process is not None:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+    variables.unlink()
+    client.close()
+    provider.close()
