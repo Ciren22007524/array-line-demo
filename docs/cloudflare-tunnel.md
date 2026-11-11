@@ -1,3 +1,5 @@
+> 若只測 SSO，可直接用 [Python Workers](python-workers.md)，不需要 Tunnel。本文是完整 Java／Python Demo 或既有主機的公開入口方案。
+
 # Cloudflare Demo：本機與主機共用 Python
 
 Cloudflare 提供 `https://array.cirenjhong.com`，Tunnel 把整個網站導到 Flask。

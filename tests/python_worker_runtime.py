@@ -24,27 +24,42 @@ variables.write_text(f'APP_ORIGIN="{origin}"\nSSO_ISSUER="{provider.issuer}"\n'
                      f'SSO_CLIENT_ID="array"\nSSO_CLIENT_SECRET="{provider.client_secret}"\n'
                      'SSO_ALLOW_INSECURE_LOCAL="1"\n')
 command = ['uv', 'run', '--directory', str(project), 'pywrangler']
+def stop_worker(process):
+    if process is None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def start_worker(log):
+    process = subprocess.Popen(command+['dev','--port','8790'], stdout=log,
+                               stderr=subprocess.STDOUT, start_new_session=True)
+    for attempt in range(180):
+        if process.poll() is not None:
+            break
+        try:
+            if client.get(origin+'/health', timeout=2).status_code == 200:
+                return process
+        except requests.RequestException:
+            pass
+        time.sleep(1)
+    stop_worker(process)
+    log.seek(0)
+    raise RuntimeError('Python Worker did not start: '+log.read()[-18000:])
+
+
 process = None
 try:
     subprocess.run(command+['d1','migrations','apply','SESSION_DB','--local'], check=True)
     with tempfile.TemporaryFile(mode='w+') as log:
-        process = subprocess.Popen(command+['dev','--port','8790'], stdout=log,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
-        for attempt in range(180):
-            if process.poll() is not None:
-                break
-            try:
-                if client.get(origin+'/health', timeout=2).status_code == 200:
-                    break
-            except requests.RequestException:
-                pass
-            time.sleep(1)
-        else:
-            log.seek(0)
-            raise RuntimeError('Python Worker startup timed out: '+log.read()[-18000:])
-        if process.poll() is not None:
-            log.seek(0)
-            raise RuntimeError(log.read()[-18000:])
+        process = start_worker(log)
         try:
             assert 'Cloudflare SSO' in client.get(origin+'/').text
             assert client.get(origin+'/favicon.svg').status_code == 200
@@ -55,6 +70,10 @@ try:
             assert 'code_verifier' in provider.exchanges[-1]
             assert provider.basic_auth[-1].startswith('Basic ')
             assert 'access_token' not in client.get(origin+'/api/me').text
+            # 重啟真正 workerd，登入資料必須由 D1 保留。
+            stop_worker(process)
+            process = start_worker(log)
+            assert client.get(origin+'/api/me').json()['user'] == provider.profile
             sid = client.cookies.get('array_dev_session')
             result = client.post(origin+'/auth/logout', json={}, headers={
                 'Origin':origin, 'X-CSRF-Token':identity['csrfToken']})
@@ -64,6 +83,13 @@ try:
             provider.profile = {'sub':'usr_test'}
             client.get(origin+'/auth/login', timeout=20)
             assert client.get(origin+'/api/me').json()['user'] == {'sub':'usr_test','email':'','name':''}
+            provider.claims = {'nonce':'wrong-nonce'}
+            assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
+            assert client.get(origin+'/api/me').status_code == 401
+            provider.claims = {}
+            provider.profile = {'sub':'different-user'}
+            assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
+            assert client.get(origin+'/api/me').status_code == 401
             print('Actual Python Workers: Flask-OIDC, D1 session/state, PKCE, Basic, profile, logout and openid-only passed')
         except Exception:
             time.sleep(1)  # 等 Wrangler 將該請求的錯誤日誌送到 pipe。
@@ -71,13 +97,7 @@ try:
             print(log.read()[-18000:])
             raise
 finally:
-    if process is not None:
-        os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+    stop_worker(process)
     variables.unlink()
     client.close()
     provider.close()

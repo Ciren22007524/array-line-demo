@@ -1,12 +1,13 @@
 # array-line-demo
 
-**建議部署：Python／Flask 是唯一應用入口，Cloudflare Tunnel 提供公開 HTTPS 網址。**
-Demo 可先在 IntelliJ／本機運行，未來搬到主機沿用同一套程式與 Docker 設定。
-請先看 [Cloudflare Tunnel Demo 啟動與切換](docs/cloudflare-tunnel.md)，含 Windows PowerShell 指令。
+**同一份 Flask／Flask-OIDC 支援主機與 Cloudflare Python Workers。**
 
-只測登入可用 [Python SSO 測試入口](docs/python-sso-test.md)，不需 Node.js／Java。
-[舊 Worker 文件](docs/cloudflare-sso-test.md) 僅供既有站維護與回退，Python 切換完成前暫留。
-`npm run deploy` 仍只部署舊 Worker，不會部署 Python；新 Demo 不需執行這個命令。
+- [純 Cloudflare 的 Python SSO 測試](docs/python-workers.md)：不需本機常駐或 Tunnel，D1 保存 session。
+- [IntelliJ／本機 Python 測試](docs/python-sso-test.md)：沿用相同登入程式。
+- [完整流片 Demo＋Tunnel](docs/cloudflare-tunnel.md)：現有 Java MES 與 Python 主程式；完整 Demo 的全 Cloudflare 部署仍待定案。
+
+[舊 JavaScript Worker](docs/cloudflare-sso-test.md) 暫留回退，不再作新登入整合入口。
+`npm run deploy` 仍只部署舊 Worker；Python Workers 請用新文件的 pywrangler 指令。
 
 以機台模擬器建立可操作的 Array 產線軟體 demo，模擬生產環境上會遇到的問題。
 採單一 monorepo，各服務逐步獨立部署。目前實作 MES 批次與片號、依路線過站、hold／release 與操作履歷。
