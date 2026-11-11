@@ -22,3 +22,5 @@ jobs:
       - run: python scripts/build_python_worker.py
       - name: Verify shared app in actual Workers runtime
         run: uv run --directory cloudflare/python-app python ../../tests/python_worker_runtime.py
+      - name: Validate Python Worker deployment bundle
+        run: uv run --directory cloudflare/python-app pywrangler deploy --dry-run
