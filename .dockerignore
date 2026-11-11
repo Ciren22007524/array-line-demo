@@ -17,3 +17,7 @@
 !apps/equipment-monitor/*.html
 !apps/equipment-monitor/*.css
 !apps/equipment-monitor/*.js
+
+!apps/equipment-monitor/*.svg
+!apps/sso-test/
+!apps/sso-test/page.json
