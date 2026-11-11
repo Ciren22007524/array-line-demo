@@ -12,7 +12,9 @@ def execute(sql, params):
     statement = request.environ['workers.env'].SESSION_DB.prepare(sql).bind(*params)
     if sql.startswith('SELECT'):
         row = run_sync(statement.first())
-        return row.to_py() if row is not None else None
+        if not row:
+            return None
+        return row if isinstance(row, dict) else row.to_py()
     run_sync(statement.run())
 
 
