@@ -113,13 +113,13 @@ class Provider:
 
 class WebFixture:
     """隔離的 Flask-OIDC HTTP 服務，可由其他整合測試重用。"""
-    def __init__(self, directory, provider, monitor=None):
+    def __init__(self, directory, provider, monitor=None, cache=None):
         import logging
         logging.getLogger('werkzeug').disabled = True
         self.app = create_app(monitor, {'APP_ORIGIN': 'http://127.0.0.1:1',
             'SSO_ISSUER': provider.issuer, 'SSO_CLIENT_ID': 'array',
             'SSO_CLIENT_SECRET': provider.client_secret, 'ALLOW_INSECURE_LOCAL': True,
-            'SESSION_DIRECTORY': str(Path(directory)/'sessions'), 'TESTING': True})
+            'SESSION_DIRECTORY': str(Path(directory)/'sessions'), 'SESSION_CACHELIB': cache, 'TESTING': True})
         self.server = make_server('127.0.0.1', 0, self.app, threaded=True)
         self.origin = f'http://127.0.0.1:{self.server.server_port}'
         self.app.config['APP_ORIGIN'] = self.origin

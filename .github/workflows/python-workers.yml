@@ -19,10 +19,14 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           version: '0.13.7'
+      - run: python scripts/build_python_worker.py
+      - name: Local test variables
+        run: |
+          printf 'SSO_CLIENT_ID="test-client"\nSSO_CLIENT_SECRET="isolated-test-secret"\n' > cloudflare/python-app/.dev.vars
       - name: Start actual Python Workers runtime
         run: |
           uv run --directory cloudflare/python-app pywrangler dev --port 8790 > /tmp/array-worker.log 2>&1 &
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 180); do
             if curl --silent --fail http://127.0.0.1:8790/; then exit 0; fi
             sleep 1
           done
