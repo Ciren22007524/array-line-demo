@@ -1,3 +1,5 @@
+> 舊版 Worker：僅供既有站維護與回退。新 Demo 請用 [Python＋Cloudflare Tunnel](cloudflare-tunnel.md)。
+
 # Cloudflare：只測試 SSO
 
 這是獨立的 Worker 登入測試入口，不部署 Java、Python、MES 或設備畫面。

@@ -68,4 +68,5 @@ session 目錄預設 `data/sessions`，Compose 為 `/data/sessions`，須持久�
 不沿用舊 `auth.sqlite`，也不自動刪除舊資料庫或備份。HTTP loopback 測試需明確設定 `SSO_ALLOW_INSECURE_LOCAL=1`。
 
 驗證使用隔離 RSA provider／模擬 Google，包含套件自動路由與 `@oidc.require_login`、PKCE、Basic、錯誤 token、UserInfo sub、CSRF 與登出。
-尚未選擇 Python 主機或切換正式網域；`npm run deploy` 仍部署原 Worker。
+Demo 採 [Cloudflare Tunnel 連本機 Python](cloudflare-tunnel.md)，未來可搬到主機。
+正式網域尚未切換；`npm run deploy` 仍只部署舊 Worker。

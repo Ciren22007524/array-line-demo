@@ -8,6 +8,7 @@ services:
       MES_SERVICE_TOKEN: ${MES_SERVICE_TOKEN:?Set a random internal service token of at least 32 characters}
     volumes:
       - mes-data:/data
+    restart: unless-stopped
     init: true
     read_only: true
     tmpfs:
@@ -29,6 +30,7 @@ services:
       MES_SERVICE_TOKEN: ${MES_SERVICE_TOKEN:?Set a random internal service token of at least 32 characters}
     volumes:
       - monitor-data:/data
+    restart: unless-stopped
     init: true
     read_only: true
     tmpfs:
