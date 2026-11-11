@@ -1,5 +1,9 @@
 """同一份 Flask app 的 Workers 入口，不啟動另一份登入流程。"""
+import sys
+from pathlib import Path
 from workers import WorkerEntrypoint, wsgi
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 
 def execute(sql, params):
