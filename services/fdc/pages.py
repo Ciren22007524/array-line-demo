@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 try:
     from embedded_assets import TEMPLATE
 except ImportError:
-    TEMPLATE = json.loads((ROOT / 'apps/sso-test/page.json').read_text())['html']
+    TEMPLATE = json.loads((ROOT / 'apps/sso-test/page.json').read_text(encoding='utf-8'))['html']
 
 
 def page(session, error=False):
