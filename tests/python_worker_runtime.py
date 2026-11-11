@@ -66,6 +66,7 @@ try:
             assert client.get(origin+'/api/me').json()['user'] == {'sub':'usr_test','email':'','name':''}
             print('Actual Python Workers: Flask-OIDC, D1 session/state, PKCE, Basic, profile, logout and openid-only passed')
         except Exception:
+            time.sleep(1)  # 等 Wrangler 將該請求的錯誤日誌送到 pipe。
             log.seek(0)
             print(log.read()[-18000:])
             raise
