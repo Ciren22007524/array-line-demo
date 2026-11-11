@@ -40,7 +40,8 @@ Docker 的 localhost 是 Tunnel 容器自己，請使用服務名稱。只公開
 
 ### 從舊 Worker 切換
 
-先完成本機服務及 connector 健康檢查，再到 `array-sso-test` Worker → Settings → Domains & Routes，
+先完成本機服務及 connector 健康檢查，**停用舊 Worker 的 Git 自動部署／Workers Builds**（保留 Worker 本身）。
+舊 wrangler 設定仍有 Custom Domain，若繼續自動部署會把網域綁回去。然後到 `array-sso-test` Worker → Settings → Domains & Routes，
 移除 **`array.cirenjhong.com` 這個 Custom Domain**，然後新增 Tunnel 的同名 Published route。
 若提示 DNS record 已存在，只處理該 hostname 的舊記錄，不改 auth／butler 等服務。
 Cloudflare 會建立 Tunnel 的 DNS；同一 hostname 不要再被 Worker route 攔截。

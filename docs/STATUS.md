@@ -330,6 +330,7 @@ Python 主機尚未選定，未修改正式 auth-service、Cloudflare、DNS 或�
 新增 compose.tunnel.yaml，搭配既有 SSO／完整主程式 Compose；connector token 僅交給 cloudflared。
 舊 Worker 暫留回退用途，README 不再推薦新增 Worker 部署；完成實際網域切換後才移除舊實作。
 沒有修改正式 Cloudflare、DNS、WAF、auth-service 或註冊資料。
+切換步驟包含停用舊 Worker 自動部署，避免既有 wrangler routes 在後續 main push 時重新綁定網域。
 
 Python 的兩個 CLI 改用 Waitress 3.0.2，Windows／Linux 共用；依 APP_ORIGIN 設定外部 scheme，
 讓 Tunnel HTTP upstream 下仍回傳 HTTPS callback／返回頁，Cookie 維持 Secure，不任意信任 forwarded headers。
