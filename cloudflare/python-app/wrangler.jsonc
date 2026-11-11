@@ -1,0 +1,8 @@
+{
+  "name": "array-python-demo",
+  "main": "worker.py",
+  "compatibility_date": "2026-11-11",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": false,
+  "preview_urls": false
+}
