@@ -15,3 +15,9 @@ work/
 
 node_modules
 .wrangler/
+
+# Python Workers 開發環境與產物
+.venv-workers/
+python_modules/
+.worker-build/
+.dev.vars*

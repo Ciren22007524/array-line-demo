@@ -77,5 +77,6 @@ GitHub Actions 會執行上述測試及 MES／SQLite 回歸。
 明確的 HTTP loopback 開發仍可用 `SSO_ALLOW_INSECURE_LOCAL=1`，不讓公開來源降級 HTTP。
 回呼與代理 access log 不應記錄 query／Cookie／Authorization；本機入口停用 Werkzeug URL access log。
 
-部署採 [Python＋Cloudflare Tunnel](cloudflare-tunnel.md)，正式 Cloudflare／DNS 尚未切換。
+SSO 可用 [Python Workers](python-workers.md) 純 Cloudflare 部署；完整 Demo 可用 [Tunnel](cloudflare-tunnel.md)。
+正式 Cloudflare／DNS 尚未切換。
 測試頁與主程式共用 Python 整合；原 Worker 暫保留，切換時須讓登入與 callback 落在同一後端。
