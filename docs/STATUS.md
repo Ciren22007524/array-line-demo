@@ -323,3 +323,25 @@ Cookie 仍只有隨機 SID，不向 HTML／API／瀏覽器提供 token；session
 驗證：10 組 OIDC、4 組頁面、13 組監控及真實 Java／Python 整合通過；
 Chromium 測試 SSO 卡片、姓名／Email、原生表單登出、390px，以及主程式 FDC hold／release 與人工履歷。
 Python 主機尚未選定，未修改正式 auth-service、Cloudflare、DNS 或原測試 Worker。
+
+## 2026-11-11：統一 Python 主程式，Cloudflare Tunnel 提供 Demo 入口
+
+依使用者決定，Cloudflare 僅作 HTTPS／WAF／Tunnel 入口，導向 IntelliJ／本機或未來主機上的同一套 Flask／Flask-OIDC。
+新增 compose.tunnel.yaml，搭配既有 SSO／完整主程式 Compose；connector token 僅交給 cloudflared。
+舊 Worker 暫留回退用途，README 不再推薦新增 Worker 部署；完成實際網域切換後才移除舊實作。
+沒有修改正式 Cloudflare、DNS、WAF、auth-service 或註冊資料。
+切換步驟包含停用舊 Worker 自動部署，避免既有 wrangler routes 在後續 main push 時重新綁定網域。
+
+Python 的兩個 CLI 改用 Waitress 3.0.2，Windows／Linux 共用；依 APP_ORIGIN 設定外部 scheme，
+讓 Tunnel HTTP upstream 下仍回傳 HTTPS callback／返回頁，Cookie 維持 Secure，不任意信任 forwarded headers。
+保留 OIDC、openid-only、session、Origin／CSRF 與業務 API，不另寫代理登入。
+修正 Docker ignore 漏掉 SSO JSON 與 SVG；Compose 增加重啟策略，資料與 session 沿用 persistent volumes。
+
+新增 cloudflare-tunnel.md：Windows IntelliJ 雙 Terminal、Dashboard Service 對照、Docker 啟動、
+Worker Custom Domain 切換與回退，以及備份搬遷。提醒本機停機即停止 Demo、Tunnel 不解決 Python 出站問題，
+同一 Tunnel 多 connector 不同步本機 SQLite／session，搬遷不能同時分流到兩套獨立資料。
+
+本機驗證：OIDC、SSO 頁面、Waitress 模擬 Tunnel HTTPS／Secure Cookie／登出、真實 Java／Python HTTP 整合，
+兩種 Compose 組合解析通過。cloudflared 2026.10.2 映像已下載並實際執行 --version。
+本機 Python Docker build 遭執行環境磁碟限制，已清理暫存；CI 新增映像建置與兩入口實際啟動／資產／API 驗證。
+公開 Tunnel 端到端仍需使用者在 Cloudflare 建立 connector 與切換 hostname；不能以本機代理測試宣稱已對外上線。
