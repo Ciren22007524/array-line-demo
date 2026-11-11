@@ -1,7 +1,8 @@
 """只啟動 Flask SSO 測試頁，不需要 Java 或 MES。"""
 
 import argparse
-import logging
+from urllib.parse import urlsplit
+from waitress import serve
 from web import create_app
 
 
@@ -11,8 +12,9 @@ def main():
     parser.add_argument('--port', type=int, default=8083)
     parser.add_argument('--session-directory', default='data/sessions')
     args = parser.parse_args()
-    logging.getLogger('werkzeug').disabled = True  # 不記錄含授權碼的 callback URL。
-    create_app(config={'SESSION_DIRECTORY': args.session_directory}).run(host=args.host, port=args.port, debug=False)
+    app = create_app(config={'SESSION_DIRECTORY': args.session_directory})
+    print(f'SSO test: http://{args.host}:{args.port}', flush=True)
+    serve(app, host=args.host, port=args.port, url_scheme=urlsplit(app.config['APP_ORIGIN']).scheme)
 
 
 if __name__ == '__main__':

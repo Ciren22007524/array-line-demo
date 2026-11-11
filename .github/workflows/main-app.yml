@@ -1,10 +1,10 @@
 name: Main app SSO
 on:
   pull_request:
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', 'compose.sso.yaml', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
   push:
     branches: [main]
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', 'compose.sso.yaml', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read
 concurrency:
@@ -28,8 +28,21 @@ jobs:
       - run: python -m pip install -r services/fdc/requirements.txt
       - run: python scripts/fetch_deps.py
       - run: python tests/sso.py
+      - run: python tests/tunnel_wsgi.py
       - run: python tests/python_sso_page.py
       - run: python tests/equipment_monitor.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py
       - run: python tests/persistence_mes.py
+      - run: docker build -t array-demo-ci -f services/fdc/Dockerfile .
+      - run: python tests/docker_demo.py
+      - name: Validate Tunnel Compose configurations
+        env:
+          APP_ORIGIN: https://array.example.test
+          SSO_CLIENT_ID: test-client
+          SSO_CLIENT_SECRET: isolated-test-secret
+          MES_SERVICE_TOKEN: isolated-mes-service-token-more-than-32-characters
+          CLOUDFLARE_TUNNEL_TOKEN: isolated-connector-token
+        run: |
+          docker compose -f compose.yaml -f compose.tunnel.yaml --profile monitor config --quiet
+          docker compose -f compose.sso.yaml -f compose.tunnel.yaml config --quiet
