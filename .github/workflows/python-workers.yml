@@ -1,0 +1,26 @@
+name: Python Workers
+on:
+  pull_request:
+    paths: ['cloudflare/python-app/**', 'services/fdc/**', 'scripts/build_python_worker.py', 'tests/python_worker_runtime.py', '.github/workflows/python-workers.yml']
+  push:
+    branches: [main]
+    paths: ['cloudflare/python-app/**', 'services/fdc/**', 'scripts/build_python_worker.py', 'tests/python_worker_runtime.py', '.github/workflows/python-workers.yml']
+permissions:
+  contents: read
+concurrency:
+  group: python-workers-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.7'
+      - run: python scripts/build_python_worker.py
+      - name: Verify shared app in actual Workers runtime
+        run: uv run --directory cloudflare/python-app python ../../tests/python_worker_runtime.py
+      - name: Validate Python Worker deployment bundle
+        run: uv run --directory cloudflare/python-app pywrangler deploy --dry-run

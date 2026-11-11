@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from cachelib import FileSystemCache
 from flask_session import Session
 
-from flask import Flask, jsonify, redirect, request, send_file, session
+from flask import Flask, Response, jsonify, redirect, request, send_file, session
 from werkzeug.exceptions import HTTPException
 from auth import configure_auth
 from pages import page
@@ -34,10 +34,13 @@ def create_app(monitor=None, config=None):
             raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
     if not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip():
         raise ValueError('SSO client ID and secret are required')
-    directory = Path(app.config['SESSION_DIRECTORY'])
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    cache = app.config.get('SESSION_CACHELIB')
+    if cache is None:
+        directory = Path(app.config['SESSION_DIRECTORY'])
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        cache = FileSystemCache(str(directory))
     secure = app.config['APP_ORIGIN'].startswith('https:')
-    app.config.update(SESSION_TYPE='cachelib', SESSION_CACHELIB=FileSystemCache(str(directory)),
+    app.config.update(SESSION_TYPE='cachelib', SESSION_CACHELIB=cache,
                       SESSION_COOKIE_NAME='__Host-array_session' if secure else 'array_dev_session',
                       SESSION_COOKIE_SECURE=secure, SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE='Lax', SESSION_REFRESH_EACH_REQUEST=False,
@@ -95,6 +98,8 @@ def create_app(monitor=None, config=None):
 
     @app.get('/favicon.svg')
     def favicon():
+        if app.config.get('FAVICON_SVG'):
+            return Response(app.config['FAVICON_SVG'], mimetype='image/svg+xml')
         return send_file(ROOT / 'apps/equipment-monitor/favicon.svg')
 
     @app.get('/api/me')

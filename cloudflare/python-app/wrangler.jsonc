@@ -1,0 +1,22 @@
+{
+  "name": "array-python-demo",
+  "main": ".worker-build/worker.py",
+  "compatibility_date": "2026-11-11",
+  "compatibility_flags": [
+    "python_workers"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "APP_ORIGIN": "https://array.cirenjhong.com",
+    "SSO_ISSUER": "https://auth.cirenjhong.com"
+  },
+  "d1_databases": [
+    {
+      "binding": "SESSION_DB",
+      "database_name": "array-python-sessions",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
