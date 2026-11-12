@@ -397,3 +397,13 @@ poetry run sso 與 poetry run monitor；補上根目錄 main.py，IDE 選 Poetry
 
 驗證：Poetry 安裝、lock 檢查、兩個短指令 --help，以及短指令的實際 Waitress／OIDC 登入與環境優先序。
 完整 monitor 仍需先啟動 Java MES，該依賴沒有被短指令自動省略或隱藏。
+
+
+## 2026-11-13：兩分支共用設定檔、分別選擇 client
+
+main 使用 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 使用 OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET。
+.env 範例在兩分支保持相同，APP_ORIGIN／SSO_ISSUER／本機開關共用；輪流啟動可登記同一 callback。
+保留舊 SSO_CLIENT_ID／SECRET 整組相容；只要填了新組任一欄就要求完整新組，絕不混用舊 secret。
+相同選擇邏輯供本機 Flask、Docker 與 Python Workers 使用，不改登入協定或啟動方式。
+驗證包含雙組選擇、舊設定、部分設定防混用、真實 CLI dotenv 登入及 Workers runtime。
+未改使用者 .env、正式 secrets 或 auth-service client 註冊。
