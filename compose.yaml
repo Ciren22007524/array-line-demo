@@ -24,8 +24,11 @@ services:
     depends_on: [mes]
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-https://array.cirenjhong.com}
-      OAUTH_SCOPES: ${OAUTH_SCOPES:-email profile}
-      SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
+      OAUTH2_AUTHORIZATION_URL: ${OAUTH2_AUTHORIZATION_URL:?Set OAuth2 authorization URL}
+      OAUTH2_TOKEN_URL: ${OAUTH2_TOKEN_URL:?Set OAuth2 token URL}
+      OAUTH2_USERINFO_URL: ${OAUTH2_USERINFO_URL:?Set OAuth2 user API URL}
+      OAUTH2_REDIRECT_URI: ${OAUTH2_REDIRECT_URI:?Set OAuth2 callback URL}
+      OAUTH2_SCOPES: ${OAUTH2_SCOPES:?Set OAuth2 scopes}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OAUTH2_CLIENT_ID: ${OAUTH2_CLIENT_ID:-}

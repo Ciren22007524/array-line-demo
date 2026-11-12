@@ -425,3 +425,17 @@ main 使用 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 使用 OAUTH2_CLIENT_ID
 相同選擇邏輯供本機 Flask、Docker 與 Python Workers 使用，不改登入協定或啟動方式。
 驗證包含雙組選擇、舊設定、部分設定防混用、真實 CLI dotenv 登入及 Workers runtime。
 未改使用者 .env、正式 secrets 或 auth-service client 註冊。
+
+## 2026-11-13：完整移除 OAuth2 的 OIDC discovery 與隱藏端點設定
+
+使用者明確指出 OAuth2 對照版不應默默讀取 OIDC discovery；先前交付未符合要求，本輪完整修正。
+OAuth2 client 改為直接使用明確的 OAUTH2_AUTHORIZATION_URL／TOKEN_URL／USERINFO_URL／REDIRECT_URI／SCOPES。
+五欄皆必填，缺少即啟動失敗，不從 SSO_ISSUER 推導、不讀 metadata、不對 endpoint 做靜默補值。
+維持 state／PKCE S256／Basic、API 固定 sub、session／CSRF 與登出；不使用 ID token／nonce／JWKS。
+callback URL 明確核對本站路由與 APP_ORIGIN。資料 API 是 auth-service 的契約，並非宣稱為 OAuth2 通用身分規格。
+
+同步 Native、Poetry、Docker、Workers vars／入口、範例與操作文件；兩組 client 的共享選擇邏輯不變。
+測試 provider 不再提供 OIDC metadata／JWT；discovery 與 JWKS 回 404，另斷言呼叫為零，
+並以明確端點完成 CLI、頁面、完整 Java／Python、Workers／D1 與重啟／登出回歸。
+既有 .env 不自動改寫；使用者須新增五個明確欄位，OAUTH_SCOPES 不再使用。
+main 的 OIDC 執行邏輯不變；共享 env 範例另同步新增 OAuth2 明確欄位。
