@@ -11,6 +11,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
 from sso import Provider
+from client_settings import MODE
 
 project = ROOT/'cloudflare/python-app'
 provider = Provider()
@@ -20,8 +21,11 @@ origin = 'http://127.0.0.1:8790'
 variables = project/'.dev.vars'
 if variables.exists():
     raise RuntimeError('Refusing to overwrite an existing .dev.vars file')
+prefix = MODE.upper()
+other = 'OAUTH2' if prefix == 'OIDC' else 'OIDC'
 variables.write_text(f'APP_ORIGIN="{origin}"\nSSO_ISSUER="{provider.issuer}"\n'
-                     f'SSO_CLIENT_ID="array"\nSSO_CLIENT_SECRET="{provider.client_secret}"\n'
+                     f'{prefix}_CLIENT_ID="array"\n{prefix}_CLIENT_SECRET="{provider.client_secret}"\n'
+                     f'{other}_CLIENT_ID="wrong-client"\n{other}_CLIENT_SECRET="wrong-secret"\n'
                      'SSO_ALLOW_INSECURE_LOCAL="1"\n')
 command = ['uv', 'run', '--directory', str(project), 'pywrangler']
 def stop_worker(process):
