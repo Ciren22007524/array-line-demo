@@ -28,6 +28,15 @@ class Provider:
         self.key = RSAKey.generate_key(2048, parameters={'kid': 'test-key'})
         self.claims = {}
         self.codes = {}
+        self.refresh_tokens = set()
+        self.refresh_count = 0
+        self.refresh_error = False
+        self.refresh_extra = {}
+        self.refresh_claims = None
+        self.refresh_entered = threading.Event()
+        self.refresh_release = threading.Event()
+        self.refresh_release.set()
+        self.userinfo_count = 0
         self.exchanges = []
         self.down = False
         self.profile = {'sub': 'usr_test', 'email': 'test@example.test', 'name': 'Test Engineer'}
@@ -38,6 +47,7 @@ class Provider:
         self.jwks_key = None
         self.alg = 'RS256'
         self.without_id_token = False
+        self.expires_in = 900
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -53,6 +63,7 @@ class Provider:
                 if owner.down:
                     return self.send_json(503, {})
                 if self.path == '/userinfo':
+                    owner.userinfo_count += 1
                     if self.headers.get('Authorization') != 'Bearer server-only-access-token':
                         return self.send_json(401, {'error': 'invalid_token'})
                     return self.send_json(owner.profile_status, owner.profile)
@@ -80,6 +91,24 @@ class Provider:
                 owner.basic_auth.append(basic)
                 if basic != 'Basic ' + base64.b64encode(('array:' + owner.client_secret).encode()).decode():
                     return self.send_json(401, {'error': 'invalid_client'})
+                if body.get('grant_type') == ['refresh_token']:
+                    owner.refresh_count += 1
+                    owner.refresh_entered.set()
+                    owner.refresh_release.wait(5)
+                    old = body.get('refresh_token', [''])[0]
+                    if owner.refresh_error or old not in owner.refresh_tokens:
+                        return self.send_json(400, {'error':'invalid_grant'})
+                    owner.refresh_tokens.remove(old)
+                    fresh = secrets.token_urlsafe(32)
+                    owner.refresh_tokens.add(fresh)
+                    result = {'access_token':'server-only-access-token', 'token_type':'Bearer',
+                              'expires_in':900, 'refresh_token':fresh}
+                    if owner.refresh_claims is not None:
+                        now = int(time.time())
+                        claims = {'iss':owner.issuer, 'sub':'usr_test', 'aud':'array',
+                                  'iat':now, 'exp':now+900, **owner.refresh_claims}
+                        result['id_token'] = jwt.encode({'alg':owner.alg, 'kid':owner.key.as_dict()['kid']}, claims, owner.key)
+                    return self.send_json(200, {**result, **owner.refresh_extra})
                 auth = owner.codes.pop(body.get('code', [''])[0], None)
                 verifier = body.get('code_verifier', [''])[0]
                 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
@@ -89,8 +118,10 @@ class Provider:
                 claims = {'iss': owner.issuer, 'sub': 'usr_test', 'aud': 'array', 'iat': now, 'exp': now+900,
                           'nonce': auth['nonce'][0], **owner.claims}
                 token = jwt.encode({'alg': owner.alg, 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
-                self.send_json(200, {'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
-                                     'token_type': 'Bearer', 'expires_in': 900})
+                refresh = secrets.token_urlsafe(32)
+                owner.refresh_tokens.add(refresh)
+                self.send_json(200, {'refresh_token':refresh, 'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
+                                     'token_type': 'Bearer', 'expires_in': owner.expires_in})
 
             def log_message(self, *_args):
                 pass
@@ -164,7 +195,7 @@ class SSOTest(unittest.TestCase):
         self.assertNotIn('server-only-access-token', cookie)
         # Flask-OIDC 的 token 保存在私有的伺服器 session，Cookie 只有 SID。
         self.assertTrue(any(b'server-only-access-token' in record.read_bytes()
-                            for record in Path(self.temp.name, 'sessions').iterdir()))
+                            for record in Path(self.temp.name, 'sessions').iterdir() if record.name != 'tokens.sqlite3'))
 
     def test_package_routes_and_require_login_decorator(self):
         from flask import g, jsonify
@@ -262,7 +293,7 @@ class SSOTest(unittest.TestCase):
     def test_only_openid_and_missing_optional_fields(self):
         self.provider.profile = {'sub':'usr_test'}
         start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
-        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['openid'])
+        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['openid offline_access'])
         self.client.get(start.headers['Location'])
         self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
 
@@ -278,6 +309,9 @@ class SSOTest(unittest.TestCase):
         client = app.test_client()
         with client.session_transaction() as saved:
             saved.update(user={'sub':'usr_test'}, csrfToken='test', expiresAt=time.time()+300)
+            saved['oidc_auth_token'] = {'access_token':'backend-only', 'token_type':'Bearer', 'expires_at':time.time()+900}
+            saved['tokenGrant'] = app.extensions['token_lifecycle'].prefix+'test'
+            app.extensions['token_lifecycle'].store.set(saved['tokenGrant'], saved['oidc_auth_token'], 300)
         result = client.get('/api/me')
         self.assertEqual(result.status_code, 200)
         cookie = client.get_cookie('__Host-array_session')

@@ -52,8 +52,10 @@ def create_app(monitor=None, config=None):
     def protect():
         if request.path == '/auth/logout' and request.method != 'POST':
             return jsonify(error='method_not_allowed'), 405
-        if session.get('user') and session.get('expiresAt', 0) <= time.time():
-            session.clear()
+        if request.path != '/auth/logout':
+            response = app.extensions['token_lifecycle'].protect()
+            if response is not None:
+                return response
         if request.url_rule and (request.path.startswith('/api/') or request.path == '/auth/logout'):
             if not session.get('user'):
                 return jsonify(error='login_required'), 401
