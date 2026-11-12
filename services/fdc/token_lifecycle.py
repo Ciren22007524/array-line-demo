@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 import time
 
-from flask import jsonify, session
+from flask import current_app, jsonify, session
 from sql_cache import SqlCache
 
 
@@ -85,6 +85,7 @@ class TokenLifecycle:
                 response.status_code = 503
                 response.headers['Retry-After'] = '1'
                 return response
+            stage = 'load'
             try:
                 # 另一請求可能已在取得 lease 前完成換新。
                 current = self.store.get(key)
@@ -94,9 +95,13 @@ class TokenLifecycle:
                 if current['expires_at'] > time.time()+30:
                     token = current
                 else:
+                    stage = 'exchange'
                     fresh = self.client.fetch_access_token(grant_type='refresh_token',
                         refresh_token=current['refresh_token'], allow_redirects=False)
+                    stage = 'validate'
                     self.validate(fresh)
+                    if 'refresh_token' in fresh and (not isinstance(fresh['refresh_token'], str) or not fresh['refresh_token']):
+                        raise ValueError('Invalid refresh token')
                     if not self.oidc and 'id_token' in fresh:
                         raise ValueError('Unexpected ID token')
                     if self.oidc and fresh.get('id_token'):
@@ -104,16 +109,19 @@ class TokenLifecycle:
                         original = current['userinfo']
                         if (claims['sub'] != session['user']['sub'] or
                                 ('nonce' in claims and claims['nonce'] != original.get('nonce')) or
-                                ('auth_time' in claims and claims['auth_time'] != original.get('auth_time'))):
+                                ('auth_time' in claims and 'auth_time' in original and claims['auth_time'] != original['auth_time'])):
                             raise ValueError('Refresh identity changed')
                     token = dict(current, **fresh)
                     # 不把新 ID claims 當作個資同步；原始登入身分保持固定。
+                    stage = 'save'
                     row = self.store.execute('UPDATE auth_cache SET value=? WHERE key=? AND value=? AND expires>? RETURNING value',
                         (json.dumps(token), key, json.dumps(current), time.time()))
                     if not row:
+                        current_app.logger.warning('Refresh persistence rejected')
                         self.clear()
                         return
-            except Exception:
+            except Exception as error:
+                current_app.logger.warning('Token refresh failed: stage=%s type=%s', stage, type(error).__name__)
                 # 回應不明時不可重用可能已被輪替的 refresh token。
                 self.clear()
                 return

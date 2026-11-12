@@ -204,6 +204,8 @@ class MonitorTest(unittest.TestCase):
         client = app.test_client()
         with client.session_transaction() as saved:
             saved.update(user={'sub':'test-operator'}, csrfToken='test-csrf', expiresAt=time.time()+300)
+            saved['tokenGrant'] = app.extensions['token_lifecycle'].prefix+'test'
+            app.extensions['token_lifecycle'].store.set(saved['tokenGrant'], {'access_token':'backend-only', 'token_type':'Bearer', 'expires_at':time.time()+900}, 300)
         response = client.get('/')
         self.assertIn('流片監控', response.text)
         self.assertIn("frame-ancestors 'none'", response.headers['Content-Security-Policy'])

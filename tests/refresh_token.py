@@ -129,6 +129,7 @@ class RefreshTest(unittest.TestCase):
                        {'nonce':'wrong'}, {'auth_time':0}):
             with self.subTest(claims=claims):
                 self.provider.refresh_claims = None
+                self.provider.claims = {'auth_time':int(time.time())-5}
                 login = self.client.get(self.web.origin+'/auth/login', timeout=10)
                 self.assertNotIn('error=', login.url)
                 for name, value in self.client.cookies.get_dict().items():
