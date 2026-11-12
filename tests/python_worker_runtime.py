@@ -83,6 +83,7 @@ try:
             stop_worker(process)
             process = start_worker(log)
             assert client.get(origin+'/api/me').json()['user'] == provider.profile
+            assert provider.refresh_count == 1  # 重啟後使用 D1 的新 token，不再次輪替。
             sid = client.cookies.get('array_oauth2_dev_session')
             result = client.post(origin+'/auth/logout', json={}, headers={
                 'Origin':origin, 'X-CSRF-Token':identity['csrfToken']})
