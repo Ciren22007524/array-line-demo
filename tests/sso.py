@@ -24,6 +24,15 @@ from werkzeug.serving import make_server
 class Provider:
     def __init__(self):
         self.codes = {}
+        self.refresh_tokens = set()
+        self.refresh_count = 0
+        self.refresh_error = False
+        self.refresh_extra = {}
+        self.refresh_claims = None
+        self.refresh_entered = threading.Event()
+        self.refresh_release = threading.Event()
+        self.refresh_release.set()
+        self.userinfo_count = 0
         self.exchanges = []
         self.down = False
         self.profile = {'sub': 'usr_test', 'email': 'test@example.test', 'name': 'Test Engineer'}
@@ -51,6 +60,7 @@ class Provider:
                 if owner.down:
                     return self.send_json(503, {})
                 if self.path in ('/userinfo', '/custom-profile'):
+                    owner.userinfo_count += 1
                     if self.headers.get('Authorization') != 'Bearer server-only-access-token':
                         return self.send_json(401, {'error': 'invalid_token'})
                     return self.send_json(owner.profile_status, owner.profile)
@@ -78,12 +88,27 @@ class Provider:
                 owner.basic_auth.append(basic)
                 if basic != 'Basic ' + base64.b64encode(('array:' + owner.client_secret).encode()).decode():
                     return self.send_json(401, {'error': 'invalid_client'})
+                if body.get('grant_type') == ['refresh_token']:
+                    owner.refresh_count += 1
+                    owner.refresh_entered.set()
+                    owner.refresh_release.wait(5)
+                    old = body.get('refresh_token', [''])[0]
+                    if owner.refresh_error or old not in owner.refresh_tokens:
+                        return self.send_json(400, {'error':'invalid_grant'})
+                    owner.refresh_tokens.remove(old)
+                    fresh = secrets.token_urlsafe(32)
+                    owner.refresh_tokens.add(fresh)
+                    result = {'access_token':'server-only-access-token', 'token_type':'Bearer',
+                              'expires_in':900, 'refresh_token':fresh}
+                    return self.send_json(200, {**result, **owner.refresh_extra})
                 auth = owner.codes.pop(body.get('code', [''])[0], None)
                 verifier = body.get('code_verifier', [''])[0]
                 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
                 if not auth or challenge != auth['code_challenge'][0] or body.get('redirect_uri') != auth['redirect_uri']:
                     return self.send_json(400, {'error': 'invalid_grant'})
-                self.send_json(200, {'access_token': 'server-only-access-token',
+                refresh = secrets.token_urlsafe(32)
+                owner.refresh_tokens.add(refresh)
+                self.send_json(200, {'refresh_token':refresh, 'access_token': 'server-only-access-token',
                                      'token_type': 'Bearer', 'expires_in': owner.expires_in, **owner.extra_token})
 
             def log_message(self, *_args):
@@ -163,9 +188,9 @@ class SSOTest(unittest.TestCase):
         cookie = self.client.cookies.get('array_oauth2_dev_session')
         self.assertNotIn('usr_test', cookie)
         self.assertNotIn('server-only-access-token', cookie)
-        # 換碼 token 僅在後端請求內用於取得資料，session 只保存個資。
+        # token 保存在專用後端儲存；不放在瀏覽器或 Flask session 檔。
         self.assertTrue(all(b'server-only-access-token' not in record.read_bytes()
-                            for record in Path(self.temp.name, 'sessions').iterdir()))
+                            for record in Path(self.temp.name, 'sessions').iterdir() if record.name != 'tokens.sqlite3'))
         params = self.provider.authorizations[-1]
         self.assertEqual(params['scope'], ['email profile'])
         self.assertNotIn('nonce', params)
@@ -261,6 +286,8 @@ class SSOTest(unittest.TestCase):
         client = app.test_client()
         with client.session_transaction() as saved:
             saved.update(user={'sub':'usr_test'}, csrfToken='test', expiresAt=time.time()+300)
+            saved['tokenGrant'] = app.extensions['token_lifecycle'].prefix+'test'
+            app.extensions['token_lifecycle'].store.set(saved['tokenGrant'], {'access_token':'backend-only', 'token_type':'Bearer', 'expires_at':time.time()+900}, 300)
         result = client.get('/api/me')
         self.assertEqual(result.status_code, 200)
         cookie = client.get_cookie('__Host-array_oauth2_session')

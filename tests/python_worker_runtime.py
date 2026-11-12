@@ -15,6 +15,7 @@ from client_settings import MODE
 
 project = ROOT/'cloudflare/python-app'
 provider = Provider()
+provider.expires_in = 10
 client = requests.Session()
 client.trust_env = False
 origin = 'http://127.0.0.1:8790'
@@ -72,7 +73,10 @@ try:
             assert response.url == origin+'/', (response.url, response.text)
             identity = client.get(origin+'/api/auth/session').json()
             assert identity['user'] == provider.profile, identity
-            assert 'code_verifier' in provider.exchanges[-1]
+            assert 'code_verifier' in provider.exchanges[0]
+            assert provider.refresh_count == 1, provider.exchanges
+            assert provider.exchanges[-1]['grant_type'] == ['refresh_token']
+            assert provider.userinfo_count == 1
             assert provider.basic_auth[-1].startswith('Basic ')
             assert 'access_token' not in client.get(origin+'/api/me').text
             # 重啟真正 workerd，登入資料必須由 D1 保留。

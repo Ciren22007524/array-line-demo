@@ -439,3 +439,11 @@ callback URL 明確核對本站路由與 APP_ORIGIN。資料 API 是 auth-servic
 並以明確端點完成 CLI、頁面、完整 Java／Python、Workers／D1 與重啟／登出回歸。
 既有 .env 不自動改寫；使用者須新增五個明確欄位，OAUTH_SCOPES 不再使用。
 main 的 OIDC 執行邏輯不變；共享 env 範例另同步新增 OAuth2 明確欄位。
+
+
+## Python refresh token（2026-11-13）
+
+兩分支新增後端 access token 更新、refresh token 輪替、SQL 多實例競爭控制與失敗清除。
+登入資料不在換新時同步；OIDC 新 ID token 仍驗證，不使用它更新個資。
+原生 SQLite 與 Python Workers D1 共用流程；既有 JavaScript Worker 未變更。
+client 必須開放 offline_access 並重新同意，詳見 [設定與行為](python-sso-test.md#refresh-token)。
