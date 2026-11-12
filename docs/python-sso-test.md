@@ -47,7 +47,7 @@ poetry install
 poetry run sso
 ```
 
-先在 repo 根目錄 `.env` 填入 APP_ORIGIN、SSO_ISSUER、SSO_CLIENT_ID、SSO_CLIENT_SECRET。
+先在 repo 根目錄 `.env` 填入 APP_ORIGIN、SSO_ISSUER、OIDC_CLIENT_ID、OIDC_CLIENT_SECRET。
 沒有 `.env` 可從 `.env.local.example` 複製；不要覆寫既有 secrets。CLI 自動讀取 UTF-8 `.env`，環境變數優先。
 Windows 若 poetry 不在 PATH，可改用 `py -m poetry`。不需額外 scope、client JSON 或 session secret。
 預設 `127.0.0.1:8083`；`--host`、`--port`、`--session-directory` 與 `--env-file` 可調整。
