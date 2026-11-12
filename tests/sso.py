@@ -197,6 +197,14 @@ class SSOTest(unittest.TestCase):
         self.assertEqual(self.provider.jwks_requests, 0)
         self.assertEqual(self.provider.discovery_requests, 0)
 
+    def test_short_access_lifetime_refreshes_only_through_vault(self):
+        self.provider.expires_in = 10
+        response = self.login()
+        self.assertEqual(response.url, self.web.origin+'/')
+        self.assertEqual(self.user().status_code, 200)
+        self.assertEqual(self.provider.refresh_count, 1)
+        self.assertEqual(self.provider.userinfo_count, 1)
+
     def test_wrong_state_missing_cookie_and_replay_are_rejected(self):
         from urllib.parse import urlencode
         for kind in ('state', 'cookie', 'duplicate'):
