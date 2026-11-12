@@ -39,18 +39,19 @@ Flask-OIDC 2.4.0 沒有預設啟用 PKCE，也沒有核對 UserInfo sub，因此
 
 ## 執行
 
-需求：Python 3.11+。只測登入不需要 Node.js、Java 或 MES。
-由環境注入 `APP_ORIGIN`、`SSO_ISSUER`、`SSO_CLIENT_ID`、`SSO_CLIENT_SECRET`，沿用原本名稱。
-不需要額外的 scope、client JSON 檔或 session secret 變數。
+需求：Python 3.11+，推薦在 IntelliJ Terminal 使用 [Poetry 本機啟動](local-development.md)。
+只測登入不需要 Node.js、Java 或 MES。
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r services/fdc/requirements.txt
-.venv/bin/python services/fdc/sso_test.py
+poetry install
+poetry run python services/fdc/sso_test.py
 ```
 
-預設 `127.0.0.1:8083`。可用 `--host`、`--port`、`--session-directory` 調整。
-或執行 `docker compose -f compose.sso.yaml up --build -d`，只啟動 Python。
+先在 repo 根目錄 `.env` 填入 APP_ORIGIN、SSO_ISSUER、SSO_CLIENT_ID、SSO_CLIENT_SECRET。
+沒有 `.env` 可從 `.env.local.example` 複製；不要覆寫既有 secrets。CLI 自動讀取 UTF-8 `.env`，環境變數優先。
+Windows 若 poetry 不在 PATH，可改用 `py -m poetry`。不需額外 scope、client JSON 或 session secret。
+預設 `127.0.0.1:8083`；`--host`、`--port`、`--session-directory` 與 `--env-file` 可調整。
+Docker 仍可用 `docker compose -f compose.sso.yaml up --build -d`。
 
 ## Session 與驗證
 
