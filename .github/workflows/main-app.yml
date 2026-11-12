@@ -1,10 +1,10 @@
 name: Main app SSO
 on:
   pull_request:
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', '.env.local.example', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
   push:
     branches: [main]
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', '.env.local.example', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read
 concurrency:
@@ -62,4 +62,7 @@ jobs:
         run: |
           poetry export --format requirements.txt --without-hashes --output /tmp/array-requirements.txt
           diff -u services/fdc/requirements.txt /tmp/array-requirements.txt
+      - run: poetry run python main.py --help
+      - run: poetry run sso --help
+      - run: poetry run monitor --help
       - run: poetry run python tests/local_startup.py

@@ -38,16 +38,18 @@ auth-service 必須允許完全相同的 callback：`http://127.0.0.1:8083/auth/
 ## 每次啟動
 
 ```powershell
-py -m poetry run python services/fdc/sso_test.py
+py -m poetry run sso
 ```
 
 如果已可直接執行 Poetry，也可以：
 
 ```powershell
-poetry run python services/fdc/sso_test.py
+poetry run sso
 ```
 
 開啟 **http://127.0.0.1:8083**。停止用 `Ctrl+C`。
+也可以在 IntelliJ 選 Poetry 的 `.venv` interpreter，直接執行根目錄 `main.py`。
+升級後先執行一次 `poetry install`，讓 Poetry 安裝新的短指令。
 設定讀取順序為「現有環境變數 → `.env`」；若上次仍有 `$env:SSO_*`／APP_ORIGIN，請新開一個未手動設定它們的 Terminal。
 修改 `.env` 後重新啟動服務才會生效。`.env` 不會提交 Git。
 
@@ -69,7 +71,7 @@ java --enable-native-access=ALL-UNNAMED -cp "build/deps/*" services/mes/MesServe
 
 ```powershell
 # 第二個：監控啟動時自動讀取 .env
-py -m poetry run python services/fdc/monitor.py
+py -m poetry run monitor
 ```
 
 完整模式仍需要 Java 25。若使用正式 HTTPS 網域與 Tunnel，沿用 [Tunnel 部署文件](cloudflare-tunnel.md) 的 APP_ORIGIN 與 callback。
