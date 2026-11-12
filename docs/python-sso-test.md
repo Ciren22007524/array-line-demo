@@ -59,7 +59,7 @@ Docker 仍可用 `docker compose -f compose.sso.yaml up --build -d`。
 - callback 為 `${APP_ORIGIN}/auth/callback`，沿用 auth-service 註冊。
 - Cookie 只保存 Flask-Session 的隨機 SID；Flask-OIDC 的 token 與使用者資料保存在私有的伺服器端 session。
 - token 不出現在 HTML、API 回應、Cookie 或瀏覽器儲存空間。套件可能含 token 的 INFO 日誌不啟用。
-- 登入後旋轉 SID；交易五分鐘到期；本站 session 最多一小時且不超過 ID／access token 效期。
+- 登入後旋轉 SID；交易五分鐘到期；本站 session 最多一小時；access token 到期前由後端換新，不能更新時清除登入。
 - 登出刪除伺服器 session，舊 Cookie 失效；保留 auth-service／Google 登入。
 - HTML 表單／JSON 操作維持 Origin 與 CSRF 檢查。
 - `/api/me` 回使用者及效期；測試頁不提供 MES 操作。
