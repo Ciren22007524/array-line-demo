@@ -21,3 +21,7 @@ node_modules
 python_modules/
 .worker-build/
 .dev.vars*
+
+!.env.local.example
+
+.poetry/

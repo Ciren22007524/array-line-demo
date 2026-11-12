@@ -3,7 +3,7 @@
 **同一份 Flask／Flask-OIDC 支援主機與 Cloudflare Python Workers。**
 
 - [純 Cloudflare 的 Python SSO 測試](docs/python-workers.md)：不需本機常駐或 Tunnel，D1 保存 session。
-- [IntelliJ／本機 Python 測試](docs/python-sso-test.md)：沿用相同登入程式。
+- [IntelliJ／Poetry 本機啟動](docs/local-development.md)：設定一次 `.env`，以 `poetry run python services/fdc/sso_test.py` 啟動。
 - [完整流片 Demo＋Tunnel](docs/cloudflare-tunnel.md)：現有 Java MES 與 Python 主程式；完整 Demo 的全 Cloudflare 部署仍待定案。
 
 [舊 JavaScript Worker](docs/cloudflare-sso-test.md) 暫留回退，不再作新登入整合入口。

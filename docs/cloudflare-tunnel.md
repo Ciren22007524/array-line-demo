@@ -57,13 +57,9 @@ Cloudflare 會建立 Tunnel 的 DNS；同一 hostname 不要再被 Worker route 
 專案根目錄的第一個 Terminal：
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r services/fdc/requirements.txt
-$env:APP_ORIGIN="https://array.cirenjhong.com"
-$env:SSO_ISSUER="https://auth.cirenjhong.com"
-$env:SSO_CLIENT_ID="填入註冊的ID"
-$env:SSO_CLIENT_SECRET="填入註冊的secret"
-.\.venv\Scripts\python.exe services/fdc/sso_test.py
+py -m poetry install
+# 先在 repo 的 .env 設定 APP_ORIGIN=https://array.cirenjhong.com，及 SSO client ID／secret。
+py -m poetry run python services/fdc/sso_test.py
 ```
 
 第二個 Terminal 安裝並啟動 connector（安裝後可能需重開 Terminal）：
@@ -76,7 +72,7 @@ cloudflared tunnel --no-autoupdate run
 
 Dashboard Service 填 `http://127.0.0.1:8083`。本機健康檢查用 `http://127.0.0.1:8083/health`；
 **登入請開 `https://array.cirenjhong.com`**，不要從 localhost 開始，以免 Cookie 網域不同。
-不需要 `SSO_ALLOW_INSECURE_LOCAL`。直接執行 Python 不自動讀 `.env`。
+不需要 `SSO_ALLOW_INSECURE_LOCAL`。本機 CLI 現在自動讀 repo 根目錄 `.env`；Poetry 安裝方式見 [本機啟動](local-development.md)。
 完整主程式依 [SSO 文件](sso.md) 原生啟動，再把 Tunnel Service 改成 `http://127.0.0.1:8082`。
 
 Python 用 Waitress，Windows／Linux 都支援。HTTP scheme 採 APP_ORIGIN，避免 Tunnel 後回跳 HTTP；
