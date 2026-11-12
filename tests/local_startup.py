@@ -32,7 +32,7 @@ class LocalStartupTest(unittest.TestCase):
             path.write_text('# 本機設定\n'+f'APP_ORIGIN={origin}\nSSO_ISSUER={provider.issuer}\n'
                 'SSO_CLIENT_ID=array\n'+f'SSO_CLIENT_SECRET="{"wrong" if override else provider.client_secret}"\n'
                 'SSO_ALLOW_INSECURE_LOCAL=1\n', encoding='utf-8-sig')
-            command = [sys.executable, str(ROOT/'services/fdc/sso_test.py'), '--port', str(port),
+            command = [str(Path(sys.executable).parent / ('sso.exe' if os.name == 'nt' else 'sso')), '--port', str(port),
                        '--env-file', str(path), '--session-directory', str(Path(directory)/'sessions')]
             process = subprocess.Popen(command, cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT)
             client = requests.Session()
