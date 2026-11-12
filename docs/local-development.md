@@ -93,3 +93,5 @@ poetry export --format requirements.txt --without-hashes --output services/fdc/r
 
 匯出插件由 Poetry 專案設定自動安裝。CI 檢查 lock、requirements 同步，並透過 Poetry 啟動真實 CLI 測試 `.env` 登入。
 Cloudflare Python Workers 的 pyproject 不改成本機 Poetry 環境，以免混入不適合 Workers 的平台依賴。
+
+OAuth2 分支改為明確設定 OAUTH2_AUTHORIZATION_URL／TOKEN_URL／USERINFO_URL／REDIRECT_URI／SCOPES，不讀 discovery。共享 .env 範例已列出這五欄；main 的 OIDC 程式不讀它們，繼續使用 SSO_ISSUER discovery。
