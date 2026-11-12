@@ -1,4 +1,4 @@
-"""Real Java MES + Python monitor + isolated RSA OIDC provider, no production access."""
+"""Real Java MES + Python monitor + isolated OAuth2 server, no production access."""
 
 from contextlib import ExitStack
 import json
@@ -99,7 +99,7 @@ class MainAppTest(unittest.TestCase):
             for path in ('/api/state', '/api/auth/session'):
                 self.assertEqual(get(path).status_code, 401)
             self.assertEqual(user.post(app.origin+'/api/commands/new', json={}).status_code, 401)
-            # Real HTTP redirects through the isolated OIDC provider and backend callback.
+            # Real HTTP redirects through the isolated OAuth2 server and backend callback.
             login = get('/auth/login')
             self.assertEqual(login.status_code, 200)
             self.assertIn('流片監控', login.text)

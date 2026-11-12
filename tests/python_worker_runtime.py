@@ -1,4 +1,4 @@
-"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Flask-OIDC。"""
+"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Flask OAuth2。"""
 import os
 from pathlib import Path
 import signal
