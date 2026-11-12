@@ -61,7 +61,7 @@ try:
     with tempfile.TemporaryFile(mode='w+') as log:
         process = start_worker(log)
         try:
-            assert 'Cloudflare SSO' in client.get(origin+'/').text
+            assert 'OAuth 2.0' in client.get(origin+'/').text
             assert client.get(origin+'/favicon.svg').status_code == 200
             response = client.get(origin+'/auth/login', timeout=20)
             assert response.url == origin+'/', (response.url, response.text)
@@ -74,23 +74,26 @@ try:
             stop_worker(process)
             process = start_worker(log)
             assert client.get(origin+'/api/me').json()['user'] == provider.profile
-            sid = client.cookies.get('array_dev_session')
+            sid = client.cookies.get('array_oauth2_dev_session')
             result = client.post(origin+'/auth/logout', json={}, headers={
                 'Origin':origin, 'X-CSRF-Token':identity['csrfToken']})
             assert result.status_code == 200, result.text
-            client.cookies.set('array_dev_session', sid, domain='127.0.0.1', path='/')
+            client.cookies.set('array_oauth2_dev_session', sid, domain='127.0.0.1', path='/')
             assert client.get(origin+'/api/me').status_code == 401
             provider.profile = {'sub':'usr_test'}
             client.get(origin+'/auth/login', timeout=20)
             assert client.get(origin+'/api/me').json()['user'] == {'sub':'usr_test','email':'','name':''}
-            provider.claims = {'nonce':'wrong-nonce'}
+            provider.extra_token = {'id_token':'unexpected-id-token'}
             assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
             assert client.get(origin+'/api/me').status_code == 401
-            provider.claims = {}
-            provider.profile = {'sub':'different-user'}
+            provider.extra_token = {}
+            provider.profile = {}
             assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
             assert client.get(origin+'/api/me').status_code == 401
-            print('Actual Python Workers: Flask-OIDC, D1 session/state, PKCE, Basic, profile, logout and openid-only passed')
+            assert provider.authorizations[-1]['scope'] == ['email profile']
+            assert 'nonce' not in provider.authorizations[-1]
+            assert provider.jwks_requests == 0
+            print('Actual Python Workers: OAuth2, D1 session/state, PKCE, Basic, profile, logout without openid/ID token passed')
         except Exception:
             time.sleep(1)  # 等 Wrangler 將該請求的錯誤日誌送到 pipe。
             log.seek(0)

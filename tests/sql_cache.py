@@ -59,11 +59,11 @@ class SqlCacheTest(unittest.TestCase):
             for app in (first, second):
                 self.assertEqual(client.get(app.origin+'/api/me').json()['user']['sub'], 'usr_test')
             identity = client.get(second.origin+'/api/auth/session').json()
-            sid = client.cookies.get('array_dev_session')
+            sid = client.cookies.get('array_oauth2_dev_session')
             result = client.post(second.origin+'/auth/logout', json={}, headers={
                 'Origin':second.origin, 'X-CSRF-Token':identity['csrfToken']})
             self.assertEqual(result.status_code, 200)
-            client.cookies.set('array_dev_session', sid, domain='127.0.0.1', path='/')
+            client.cookies.set('array_oauth2_dev_session', sid, domain='127.0.0.1', path='/')
             self.assertEqual(client.get(first.origin+'/api/me').status_code, 401)
 
 

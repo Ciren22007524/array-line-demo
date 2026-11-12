@@ -1,9 +1,9 @@
-name: Main app SSO
+name: Main app OAuth2
 on:
   pull_request:
     paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
   push:
-    branches: [main]
+    branches: [oauth2]
     paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read

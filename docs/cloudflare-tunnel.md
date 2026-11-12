@@ -1,15 +1,17 @@
+> 此文件對應 oauth2 分支；main 保留 OIDC。詳見 [兩版本比較](oauth2.md)。
+
 > 若只測 SSO，可直接用 [Python Workers](python-workers.md)，不需要 Tunnel。本文是完整 Java／Python Demo 或既有主機的公開入口方案。
 
 # Cloudflare Demo：本機與主機共用 Python
 
 Cloudflare 提供 `https://array.cirenjhong.com`，Tunnel 把整個網站導到 Flask。
-Flask-OIDC 是唯一登入實作；完整模式另連內部 Java MES。未來移到主機，程式與對外網址不變。
+Authlib OAuth2 是唯一登入實作；完整模式另連內部 Java MES。未來移到主機，程式與對外網址不變。
 
 ```mermaid
 flowchart LR
     Visitor[訪客] --> CF[Cloudflare HTTPS / WAF]
     CF --> Tunnel[cloudflared Tunnel]
-    Tunnel --> Flask[Python Flask / Flask-OIDC]
+    Tunnel --> Flask[Python Flask / Authlib OAuth2]
     Flask --> Auth[auth-service]
     Flask --> MES[Java MES / SQLite]
     Flask --> Data[設備資料 / session volume]
@@ -21,7 +23,7 @@ flowchart LR
 
 1. Cloudflare Zero Trust → Networks → Connectors／Tunnels，建立 **Cloudflared、遠端管理**的 Tunnel，例如 `array-demo`。
 2. 取得 connector token，保存到自己的環境變數或 `.env`，不提交 Git、不貼到聊天。
-3. auth-service 註冊「有後端／Confidential」client，只需 `openid`。callback 填：
+3. auth-service 註冊「有後端／Confidential」client，需允許 `email profile`（或 OAUTH_SCOPES 選用的資料範圍）。callback 填：
 
    ```text
    https://array.cirenjhong.com/auth/callback

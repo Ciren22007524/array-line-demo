@@ -1,9 +1,9 @@
-name: Python Workers
+name: Python Workers OAuth2
 on:
   pull_request:
     paths: ['cloudflare/python-app/**', 'services/fdc/**', 'scripts/build_python_worker.py', 'tests/python_worker_runtime.py', '.github/workflows/python-workers.yml']
   push:
-    branches: [main]
+    branches: [oauth2]
     paths: ['cloudflare/python-app/**', 'services/fdc/**', 'scripts/build_python_worker.py', 'tests/python_worker_runtime.py', '.github/workflows/python-workers.yml']
 permissions:
   contents: read

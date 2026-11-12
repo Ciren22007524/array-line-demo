@@ -28,15 +28,15 @@ class PythonPageTest(unittest.TestCase):
 
     def test_same_page_login_userinfo_and_form_logout(self):
         root = self.get('/')
-        self.assertIn('測試集中式 SSO 登入', root.text)
-        self.assertIn('Cloudflare SSO 測試入口', root.text)
+        self.assertIn('測試 OAuth 2.0 登入', root.text)
+        self.assertIn('OAuth 2.0 測試入口', root.text)
         self.assertIn('Auth-Service 登入 →', root.text)
         self.assertEqual(root.headers['Referrer-Policy'], 'same-origin')
         self.assertEqual(self.get('/api/me').status_code, 401)
         self.provider.profile['name'] = '<script>profile()</script>'
         logged_in = self.get('/auth/login')
         self.assertEqual(logged_in.url, self.origin+'/')
-        self.assertIn('後端 SSO 登入成功', logged_in.text)
+        self.assertIn('OAuth 2.0 登入成功', logged_in.text)
         self.assertIn('test@example.test', logged_in.text)
         self.assertIn('&lt;script&gt;profile()&lt;/script&gt;', logged_in.text)
         self.assertNotIn('<script>profile()', logged_in.text)
@@ -79,7 +79,7 @@ class PythonPageTest(unittest.TestCase):
     def test_openid_only_missing_profile_and_failed_callback(self):
         self.provider.profile = {'sub': 'usr_test'}
         start = self.client.get(self.origin+'/auth/login', allow_redirects=False, timeout=10)
-        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['openid'])
+        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['email profile'])
         logged_in = self.client.get(start.headers['Location'], timeout=10)
         self.assertEqual(logged_in.text.count('未提供'), 2)
         failed = self.get('/auth/callback?code=not-valid&state=wrong')

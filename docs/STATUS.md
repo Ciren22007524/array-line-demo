@@ -397,3 +397,21 @@ poetry run sso 與 poetry run monitor；補上根目錄 main.py，IDE 選 Poetry
 
 驗證：Poetry 安裝、lock 檢查、兩個短指令 --help，以及短指令的實際 Waitress／OIDC 登入與環境優先序。
 完整 monitor 仍需先啟動 Java MES，該依賴沒有被短指令自動省略或隱藏。
+
+## 2026-11-13：補建 OAuth 2.0 對照分支
+
+先前漏做使用者要求的 OAuth2 串接，本輪從最新 main 建立長期 oauth2 分支，另以 feature PR 合併到 oauth2，
+不覆蓋 main 的 OIDC。Poetry／短指令／main.py／dotenv／Docker／Workers 配套均從 main 一起帶入。
+
+依 auth-service 最新 main 的純 OAuth2 契約：共用 /oidc/auth、/oidc/token，資料 API /oidc/userinfo；
+預設 email profile，可用 OAUTH_SCOPES 選其中一項。不帶 openid／nonce，不取得 ID token，不讀 JWKS。
+Authlib 管理 state／PKCE S256／Basic 換碼；後端使用 Bearer 資料 API 建立 session，access token 不持久保存。
+Cookie／session prefix 與 OIDC 分開，切換模式不接受另一版的登入；使用者資料缺漏仍顯示未提供。
+
+移除本分支的 Flask-OIDC 依賴；保持同一 UI 版型並在 Python 頁面標示 OAuth2。
+舊 JavaScript Worker 仍是 OIDC，未冒充 OAuth2；Python Worker／D1 名稱另行區分，不自動綁正式網域。
+新增 oauth2.md 與更新本分支文件，Poetry／dotenv 與 main 的操作一致。
+
+驗證涵蓋 scope／無 nonce／不讀 JWKS／無 ID token、Basic／PKCE、錯誤 state／secret／資料 API、
+過期／重放、Cookie 隔離、選用資料缺漏、跨實例 session、真實 Java／Python 與 Workers／D1 回歸。
+正式 auth-service 新版部署與 client 授權範圍仍須實際驗收，本輪未修改其程式、正式變數或 client。
