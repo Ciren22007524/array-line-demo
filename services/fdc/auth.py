@@ -25,7 +25,7 @@ def configure_auth(app):
         authorize_url=app.config['OAUTH2_AUTHORIZATION_URL'],
         access_token_url=app.config['OAUTH2_TOKEN_URL'],
         client_kwargs={'scope':' '.join(scopes), 'code_challenge_method':'S256',
-                       'token_endpoint_auth_method':'client_secret_basic', 'default_timeout':8})
+                       'token_endpoint_auth_method':'client_secret_basic', 'default_timeout':8, 'leeway':0})
     client.framework.expires_in = 300
     lifecycle = TokenLifecycle(app, client, refresh_required='offline_access' in scopes)
 
