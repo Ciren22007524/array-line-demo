@@ -27,6 +27,7 @@ jobs:
           java-version: '25'
       - run: python -m pip install -r services/fdc/requirements.txt
       - run: python scripts/fetch_deps.py
+      - run: python tests/client_config.py
       - run: python tests/sso.py
       - run: python tests/sql_cache.py
       - run: python tests/tunnel_wsgi.py
