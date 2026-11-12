@@ -27,9 +27,10 @@ class Default(WorkerEntrypoint):
         from embedded_assets import FAVICON
         if not hasattr(self, 'app'):
             self.app = create_app(config={
-                'APP_ORIGIN': self.env.APP_ORIGIN, 'SSO_ISSUER': self.env.SSO_ISSUER,
+                'APP_ORIGIN': self.env.APP_ORIGIN,
                 **client_config(lambda key: getattr(self.env, key, '')),
-                'OAUTH_SCOPES': getattr(self.env, 'OAUTH_SCOPES', 'email profile'),
+                **{key:getattr(self.env, key, '') for key in ('OAUTH2_AUTHORIZATION_URL', 'OAUTH2_TOKEN_URL',
+                    'OAUTH2_USERINFO_URL', 'OAUTH2_REDIRECT_URI', 'OAUTH2_SCOPES')},
                 'ALLOW_INSECURE_LOCAL': getattr(self.env, 'SSO_ALLOW_INSECURE_LOCAL', '0') == '1',
                 'SESSION_CACHELIB': SqlCache(execute), 'FAVICON_SVG': FAVICON,
             })

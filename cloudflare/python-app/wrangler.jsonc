@@ -9,7 +9,11 @@
   "preview_urls": false,
   "vars": {
     "APP_ORIGIN": "https://array.cirenjhong.com",
-    "SSO_ISSUER": "https://auth.cirenjhong.com"
+    "OAUTH2_AUTHORIZATION_URL": "https://auth.cirenjhong.com/oidc/auth",
+    "OAUTH2_TOKEN_URL": "https://auth.cirenjhong.com/oidc/token",
+    "OAUTH2_USERINFO_URL": "https://auth.cirenjhong.com/oidc/userinfo",
+    "OAUTH2_REDIRECT_URI": "https://array.cirenjhong.com/auth/callback",
+    "OAUTH2_SCOPES": "email profile"
   },
   "d1_databases": [
     {

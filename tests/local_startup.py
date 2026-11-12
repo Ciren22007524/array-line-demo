@@ -24,7 +24,7 @@ class LocalStartupTest(unittest.TestCase):
             port = reservation.getsockname()[1]
         origin = f'http://127.0.0.1:{port}'
         env = os.environ.copy()
-        for name in ('APP_ORIGIN', 'SSO_ISSUER', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_ALLOW_INSECURE_LOCAL'):
+        for name in ('APP_ORIGIN', 'SSO_ISSUER', 'OAUTH2_AUTHORIZATION_URL', 'OAUTH2_TOKEN_URL', 'OAUTH2_USERINFO_URL', 'OAUTH2_REDIRECT_URI', 'OAUTH2_SCOPES', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_ALLOW_INSECURE_LOCAL'):
             env.pop(name, None)
         prefix = MODE.upper()
         other = 'OAUTH2' if prefix == 'OIDC' else 'OIDC'
@@ -34,7 +34,8 @@ class LocalStartupTest(unittest.TestCase):
             env[prefix+'_CLIENT_SECRET'] = provider.client_secret
         with TemporaryDirectory() as directory, TemporaryFile(mode='w+') as log:
             path = Path(directory)/'.env'
-            path.write_text('# 本機設定\n'+f'APP_ORIGIN={origin}\nSSO_ISSUER={provider.issuer}\n'
+            path.write_text('# 本機設定\n'+f'APP_ORIGIN={origin}\nSSO_ISSUER=unused-by-oauth2\n'+
+                ''.join(f'{key}={value}\n' for key,value in provider.settings(origin).items())+
                 f'{other}_CLIENT_ID=wrong-client\n{other}_CLIENT_SECRET=wrong-secret\n'+
                 f'{prefix}_CLIENT_ID=array\n'+f'{prefix}_CLIENT_SECRET="{"wrong" if override else provider.client_secret}"\n'
                 'SSO_ALLOW_INSECURE_LOCAL=1\n', encoding='utf-8-sig')

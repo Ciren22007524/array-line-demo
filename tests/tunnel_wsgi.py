@@ -19,7 +19,7 @@ class TunnelWSGITest(unittest.TestCase):
             provider = Provider()
             self.addCleanup(provider.close)
             origin = 'https://array.example.test'
-            app = create_app(config={'APP_ORIGIN': origin, 'SSO_ISSUER': provider.issuer,
+            app = create_app(config={'APP_ORIGIN': origin, **provider.settings(origin),
                 'SSO_CLIENT_ID': 'array', 'SSO_CLIENT_SECRET': provider.client_secret,
                 'SESSION_DIRECTORY': directory, 'ALLOW_INSECURE_LOCAL': True})
             server = create_server(app, host='127.0.0.1', port=0, url_scheme='https')

@@ -1,4 +1,4 @@
-"""JSON SQL cache；用於 Workers 的 session／OIDC state，不包含登入協定。"""
+"""JSON SQL cache；用於 Workers 的 session／OAuth2 state，不包含登入協定。"""
 import json
 import time
 from cachelib import BaseCache

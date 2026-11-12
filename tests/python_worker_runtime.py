@@ -1,4 +1,4 @@
-"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Flask-OIDC。"""
+"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Flask OAuth2。"""
 import os
 from pathlib import Path
 import signal
@@ -23,7 +23,8 @@ if variables.exists():
     raise RuntimeError('Refusing to overwrite an existing .dev.vars file')
 prefix = MODE.upper()
 other = 'OAUTH2' if prefix == 'OIDC' else 'OIDC'
-variables.write_text(f'APP_ORIGIN="{origin}"\nSSO_ISSUER="{provider.issuer}"\n'
+variables.write_text(f'APP_ORIGIN="{origin}"\n'+
+                     ''.join(f'{key}="{value}"\n' for key,value in provider.settings(origin).items())+
                      f'{prefix}_CLIENT_ID="array"\n{prefix}_CLIENT_SECRET="{provider.client_secret}"\n'
                      f'{other}_CLIENT_ID="wrong-client"\n{other}_CLIENT_SECRET="wrong-secret"\n'
                      'SSO_ALLOW_INSECURE_LOCAL="1"\n')
@@ -97,6 +98,7 @@ try:
             assert provider.authorizations[-1]['scope'] == ['email profile']
             assert 'nonce' not in provider.authorizations[-1]
             assert provider.jwks_requests == 0
+            assert provider.discovery_requests == 0
             print('Actual Python Workers: OAuth2, D1 session/state, PKCE, Basic, profile, logout without openid/ID token passed')
         except Exception:
             time.sleep(1)  # 等 Wrangler 將該請求的錯誤日誌送到 pipe。

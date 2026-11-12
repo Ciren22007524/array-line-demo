@@ -8,9 +8,12 @@
 | 設定 | 用途 |
 | --- | --- |
 | APP_ORIGIN | 外部 origin，與 callback 註冊對應 |
-| SSO_ISSUER | 預設 https://auth.cirenjhong.com |
+| OAUTH2_AUTHORIZATION_URL | 必填：授權端點完整 URL |
+| OAUTH2_TOKEN_URL | 必填：換碼端點完整 URL |
+| OAUTH2_USERINFO_URL | 必填：資料 API 完整 URL |
+| OAUTH2_REDIRECT_URI | 必填：與 APP_ORIGIN 及註冊值一致的 callback |
 | OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET | confidential client 的註冊資料 |
-| OAUTH_SCOPES | 預設 email profile，可只申請其中一項，不含 openid |
+| OAUTH2_SCOPES | 必填：依 client 授權範圍填 email profile 或其中一項，不含 openid |
 | MES_SERVICE_TOKEN | 完整主程式的內部共用 token，至少32字元 |
 
 `/auth/login` 產生 state／PKCE，`/auth/callback` 後端換碼，向 UserInfo API 取得資料後建立本站 session。
