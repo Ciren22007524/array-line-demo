@@ -366,3 +366,21 @@ CI 已在真實 workerd／Pyodide／D1 測通 PKCE、Basic、UserInfo、openid-o
 完整 Demo 保留 Java 可考慮需付費方案的 Cloudflare Containers，正等待使用者定案。
 未發布新 Worker、建立正式 D1、綁定網域或修改 auth-service；設定不含正式 routes，舊服務暫留回退。
 部署步驟與界線見 docs/python-workers.md。
+
+## 2026-11-12：Poetry 本機啟動與 .env 設定
+
+依使用者要求新增根目錄 pyproject.toml、poetry.lock 與專案內 .venv 設定。
+本機以 poetry install／poetry run python services/fdc/sso_test.py 啟動；同樣可執行 monitor.py。
+保留現有 Flask-OIDC／畫面／主機與 Workers 架構，不增加另一套登入。
+
+兩個本機 CLI 自動讀 repo 根目錄 .env，支援 UTF-8／BOM；已存在的環境變數優先，另可用 --env-file。
+新增 .env.local.example，固定本機 8083 與 explicit loopback 開關；不覆寫既有 secrets 或變更註冊資料。
+Poetry 不會自動啟動 Java MES，也不改變 auth-service 連線或 callback 要求。
+
+Docker requirements 改由 Poetry lock 透過宣告的 export plugin 匯出，CI 檢查兩者同步；
+Workers 的 uv／pywrangler 專案保留獨立依賴，不把 dotenv 或 Poetry 加進 Workers runtime。
+README 與 IntelliJ／SSO／Tunnel 文件同步更新，Windows 可用 py -m poetry 避開 PATH 問題。
+
+驗證：Poetry check／install／export、插件缺少時自動安裝、Poetry 啟動真實 CLI 從 UTF-8 BOM .env 完成登入，
+以及環境變數優先序、原頁面與真實 Java／Python 整合。CI 加入獨立 Poetry 本機啟動驗證。
+沒有修改 Cloudflare、DNS、auth-service、正式變數或本機使用者的 .env。
