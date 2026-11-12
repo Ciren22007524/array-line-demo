@@ -18,7 +18,7 @@ app.config.update(
     OIDC_CLIENT_SECRETS={'web': {
         'issuer': issuer, 'client_id': client_id, 'client_secret': client_secret,
     }},
-    OIDC_SCOPES='openid',
+    OIDC_SCOPES='openid offline_access',
     OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
 )
 oidc = OpenIDConnect(app)
@@ -55,11 +55,11 @@ Docker 仍可用 `docker compose -f compose.sso.yaml up --build -d`。
 
 ## Session 與驗證
 
-- 固定只要求 `openid`；SSO 有回 Email／姓名就顯示，沒有也能登入。
+- 固定要求 `openid offline_access`，不強制 email／profile；SSO 有回 Email／姓名就顯示，沒有也能登入。
 - callback 為 `${APP_ORIGIN}/auth/callback`，沿用 auth-service 註冊。
 - Cookie 只保存 Flask-Session 的隨機 SID；Flask-OIDC 的 token 與使用者資料保存在私有的伺服器端 session。
 - token 不出現在 HTML、API 回應、Cookie 或瀏覽器儲存空間。套件可能含 token 的 INFO 日誌不啟用。
-- 登入後旋轉 SID；交易五分鐘到期；本站 session 最多一小時且不超過 ID／access token 效期。
+- 登入後旋轉 SID；交易五分鐘到期；本站 session 最多一小時；access token 到期前由後端換新，不能更新時清除登入。
 - 登出刪除伺服器 session，舊 Cookie 失效；保留 auth-service／Google 登入。
 - HTML 表單／JSON 操作維持 Origin 與 CSRF 檢查。
 - `/api/me` 回使用者及效期；測試頁不提供 MES 操作。
@@ -72,3 +72,28 @@ session 目錄預設 `data/sessions`，Compose 為 `/data/sessions`，須持久�
 可直接部署 [Cloudflare Python Workers](python-workers.md) 測 SSO，不需本機常駐。
 完整 Java／Python Demo 仍可用 [Tunnel](cloudflare-tunnel.md)。
 正式網域尚未切換；`npm run deploy` 仍只部署舊 Worker。
+
+
+## Refresh token
+
+Python 原生主機與 Python Workers 使用相同更新流程。先在 auth-service 的 client 設定開放
+`offline_access`，重新登入取得同意；既有 session 不會憑空取得 refresh token。
+OIDC 分支申請 `openid offline_access`，不強制 email／profile；OAuth2 分支請在既有
+`OAUTH2_SCOPES` 加上 `offline_access`，登入會帶 `prompt=consent`，不使用 discovery 或 ID token。
+
+每次有登入使用者的請求，後端會檢查 access token；剩餘 30 秒內以
+`grant_type=refresh_token`、`client_secret_basic` 換新，保留最新 refresh token。
+這是請求時更新，沒有背景計時器；本站 session 仍有一小時的絕對期限。
+OAuth2 未申請 offline_access 時，access token 到期就需重新登入。已申請卻未收到 refresh token 則拒絕建立登入，避免假裝支援更新。
+
+Token 只保存在後端：原生環境使用 session 目錄下的私有 SQLite，Workers 使用原有 D1。
+多實例須共用該儲存與 session。SQL lease 防止同時輪替；競爭請求回 503、Retry-After: 1，
+下一次請求使用新 token。更新失敗或回應不明時刪除本站 grant，API 回 401，重新登入；不重試舊 token。
+登出刪除本站 grant，進行中的換新不能恢復登入；不登出 auth-service／Google，
+也不呼叫提供端 revocation endpoint。儲存不可公開或提交版本庫。
+
+換新不重新呼叫 userinfo、不同步姓名或 email。OIDC 若回傳新 ID token，仍由 Authlib
+驗證簽章、issuer、audience、效期，另外核對原登入 sub，以及有回傳時的 nonce／auth_time；
+沒有新 ID token 也可接受。OAuth2 不接收 ID token。
+
+驗證：`poetry run python tests/refresh_token.py`。CI 另驗證真實 Workers 的 D1 持久化與換新。
