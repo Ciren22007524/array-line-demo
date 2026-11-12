@@ -407,3 +407,10 @@ main 使用 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 使用 OAUTH2_CLIENT_ID
 相同選擇邏輯供本機 Flask、Docker 與 Python Workers 使用，不改登入協定或啟動方式。
 驗證包含雙組選擇、舊設定、部分設定防混用、真實 CLI dotenv 登入及 Workers runtime。
 未改使用者 .env、正式 secrets 或 auth-service client 註冊。
+
+
+## 2026-11-13：同步共享設定範例的 OAuth2 明確欄位
+
+OAuth2 分支移除 discovery，使用完整的授權 URL、token URL、資料 API、callback 與 scopes。
+main 僅同步兩份共享 env 範例與說明，OIDC 執行程式、discovery 與驗證不變。
+既有 .env 不自動覆寫；五個新欄位由 OAuth2 分支讀取，main 忽略。
