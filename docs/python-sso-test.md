@@ -18,7 +18,7 @@ app.config.update(
     OIDC_CLIENT_SECRETS={'web': {
         'issuer': issuer, 'client_id': client_id, 'client_secret': client_secret,
     }},
-    OIDC_SCOPES='openid',
+    OIDC_SCOPES='openid offline_access',
     OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
 )
 oidc = OpenIDConnect(app)
@@ -55,7 +55,7 @@ Docker 仍可用 `docker compose -f compose.sso.yaml up --build -d`。
 
 ## Session 與驗證
 
-- 固定只要求 `openid`；SSO 有回 Email／姓名就顯示，沒有也能登入。
+- 固定要求 `openid offline_access`，不強制 email／profile；SSO 有回 Email／姓名就顯示，沒有也能登入。
 - callback 為 `${APP_ORIGIN}/auth/callback`，沿用 auth-service 註冊。
 - Cookie 只保存 Flask-Session 的隨機 SID；Flask-OIDC 的 token 與使用者資料保存在私有的伺服器端 session。
 - token 不出現在 HTML、API 回應、Cookie 或瀏覽器儲存空間。套件可能含 token 的 INFO 日誌不啟用。

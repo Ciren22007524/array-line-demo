@@ -71,7 +71,7 @@ try:
             response = client.get(origin+'/auth/login', timeout=20)
             assert response.url == origin+'/', (response.url, response.text)
             identity = client.get(origin+'/api/auth/session').json()
-            assert identity['user'] == provider.profile, identity
+            assert identity.get('user') == provider.profile, (identity, provider.refresh_count, [list(body) for body in provider.exchanges])
             assert 'code_verifier' in provider.exchanges[0]
             assert provider.refresh_count == 1, provider.exchanges
             assert provider.exchanges[-1]['grant_type'] == ['refresh_token']
