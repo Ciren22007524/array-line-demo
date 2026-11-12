@@ -1,4 +1,4 @@
-"""同一個 Flask app 提供測試頁或產線 API；OIDC 由 Flask-OIDC 提供。"""
+"""同一個 Flask app 提供測試頁或產線 API；OAuth 2.0 由 Authlib 提供。"""
 
 from datetime import timedelta
 import os
@@ -23,6 +23,7 @@ def create_app(monitor=None, config=None):
     app.config.update(APP_ORIGIN=os.environ.get('APP_ORIGIN', ''),
         SSO_ISSUER=os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
         SSO_CLIENT_ID=os.environ.get('SSO_CLIENT_ID', ''), SSO_CLIENT_SECRET=os.environ.get('SSO_CLIENT_SECRET', ''),
+        OAUTH_SCOPES=os.environ.get('OAUTH_SCOPES', 'email profile'),
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
     app.config.update(config or {})
@@ -41,7 +42,8 @@ def create_app(monitor=None, config=None):
         cache = FileSystemCache(str(directory))
     secure = app.config['APP_ORIGIN'].startswith('https:')
     app.config.update(SESSION_TYPE='cachelib', SESSION_CACHELIB=cache,
-                      SESSION_COOKIE_NAME='__Host-array_session' if secure else 'array_dev_session',
+                      SESSION_COOKIE_NAME='__Host-array_oauth2_session' if secure else 'array_oauth2_dev_session',
+                      SESSION_KEY_PREFIX='oauth2-session:',
                       SESSION_COOKIE_SECURE=secure, SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE='Lax', SESSION_REFRESH_EACH_REQUEST=False,
                       PERMANENT_SESSION_LIFETIME=timedelta(hours=1))
@@ -69,15 +71,15 @@ def create_app(monitor=None, config=None):
     @app.after_request
     def secure(response):
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint in ('oidc_callback', 'oidc_auth.authorize', 'legacy_oidc_callback') else 'same-origin',
+            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint in ('oauth_callback',) else 'same-origin',
             'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     @app.errorhandler(Exception)
     def http_error(error):
-        if request.endpoint in ('oidc_auth.login', 'oidc_auth.authorize', 'oidc_callback'):
+        if request.endpoint in ('oauth_login', 'oauth_callback'):
             session.clear()
-            return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oidc_auth.login' else redirect('/?error=login_failed')
+            return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oauth_login' else redirect('/?error=login_failed')
         if isinstance(error, HTTPException):
             return jsonify(error=error.name.lower().replace(' ', '_')), error.code
         app.logger.error('Unhandled application error', exc_info=error)

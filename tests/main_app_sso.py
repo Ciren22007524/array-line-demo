@@ -143,7 +143,7 @@ class MainAppTest(unittest.TestCase):
                 self.assertTrue(all(json.loads(row[0])['actor']=='usr_test' for row in records))
             # Expiry blocks both reading and commands without adding an audit record.
             cache_client = app.web.app.test_client()
-            cache_client.set_cookie('array_dev_session', user.cookies.get('array_dev_session'))
+            cache_client.set_cookie('array_oauth2_dev_session', user.cookies.get('array_oauth2_dev_session'))
             with cache_client.session_transaction() as saved:
                 saved['expiresAt'] = 0
             self.assertEqual(get('/api/state').status_code, 401)

@@ -28,6 +28,7 @@ class Default(WorkerEntrypoint):
             self.app = create_app(config={
                 'APP_ORIGIN': self.env.APP_ORIGIN, 'SSO_ISSUER': self.env.SSO_ISSUER,
                 'SSO_CLIENT_ID': self.env.SSO_CLIENT_ID, 'SSO_CLIENT_SECRET': self.env.SSO_CLIENT_SECRET,
+                'OAUTH_SCOPES': getattr(self.env, 'OAUTH_SCOPES', 'email profile'),
                 'ALLOW_INSECURE_LOCAL': getattr(self.env, 'SSO_ALLOW_INSECURE_LOCAL', '0') == '1',
                 'SESSION_CACHELIB': SqlCache(execute), 'FAVICON_SVG': FAVICON,
             })
