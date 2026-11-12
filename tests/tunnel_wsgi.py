@@ -33,14 +33,14 @@ class TunnelWSGITest(unittest.TestCase):
                 start = client.get(upstream+'/auth/login', headers=headers, allow_redirects=False)
                 self.assertEqual(start.status_code, 302)
                 self.assertIn('Secure', start.headers['Set-Cookie'])
-                sid = client.cookies.get('__Host-array_session')
-                headers['Cookie'] = '__Host-array_session='+sid
+                sid = client.cookies.get('__Host-array_oauth2_session')
+                headers['Cookie'] = '__Host-array_oauth2_session='+sid
                 params = provider.authorize(start.headers['Location'])
                 self.assertEqual(next(iter(provider.codes.values()))['redirect_uri'], [origin+'/auth/callback'])
                 callback = client.get(upstream+'/auth/callback?'+urlencode(params), headers=headers, allow_redirects=False)
                 self.assertEqual(callback.headers['Location'], origin+'/')
                 self.assertEqual(callback.headers['Referrer-Policy'], 'no-referrer')
-                headers['Cookie'] = '__Host-array_session='+client.cookies.get('__Host-array_session')
+                headers['Cookie'] = '__Host-array_oauth2_session='+client.cookies.get('__Host-array_oauth2_session')
                 identity = client.get(upstream+'/api/auth/session', headers=headers).json()
                 self.assertEqual(identity['user']['sub'], 'usr_test')
                 logout = client.post(upstream+'/auth/logout', headers={**headers, 'Origin': origin,

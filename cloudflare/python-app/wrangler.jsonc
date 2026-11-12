@@ -1,5 +1,5 @@
 {
-  "name": "array-python-demo",
+  "name": "array-python-oauth2-demo",
   "main": ".worker-build/worker.py",
   "compatibility_date": "2026-11-11",
   "compatibility_flags": [
@@ -14,7 +14,7 @@
   "d1_databases": [
     {
       "binding": "SESSION_DB",
-      "database_name": "array-python-sessions",
+      "database_name": "array-oauth2-sessions",
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }

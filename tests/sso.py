@@ -1,4 +1,4 @@
-"""以隔離 OIDC provider 驗證後端交換、JWT 拒絕與 HTTP session 邊界。"""
+"""以隔離 OIDC provider 驗證後端交換、純 OAuth2 與錯誤拒絕與 HTTP session 邊界。"""
 
 import base64
 import hashlib
@@ -37,7 +37,11 @@ class Provider:
         self.basic_auth = []
         self.jwks_key = None
         self.alg = 'RS256'
-        self.without_id_token = False
+        self.without_id_token = True
+        self.authorizations = []
+        self.jwks_requests = 0
+        self.expires_in = 900
+        self.extra_token = {}
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -57,6 +61,7 @@ class Provider:
                         return self.send_json(401, {'error': 'invalid_token'})
                     return self.send_json(owner.profile_status, owner.profile)
                 if self.path == '/jwks':
+                    owner.jwks_requests += 1
                     return self.send_json(200, {'keys': [(owner.jwks_key or owner.key).as_dict()]})
                 if self.path.startswith('/authorize?'):
                     params = owner.authorize(owner.issuer+self.path)
@@ -87,10 +92,10 @@ class Provider:
                     return self.send_json(400, {'error': 'invalid_grant'})
                 now = int(time.time())
                 claims = {'iss': owner.issuer, 'sub': 'usr_test', 'aud': 'array', 'iat': now, 'exp': now+900,
-                          'nonce': auth['nonce'][0], **owner.claims}
-                token = jwt.encode({'alg': owner.alg, 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
+                          'nonce': auth.get('nonce', [''])[0], **owner.claims}
+                token = '' if owner.without_id_token else jwt.encode({'alg': owner.alg, 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
                 self.send_json(200, {'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
-                                     'token_type': 'Bearer', 'expires_in': 900})
+                                     'token_type': 'Bearer', 'expires_in': owner.expires_in, **owner.extra_token})
 
             def log_message(self, *_args):
                 pass
@@ -102,6 +107,7 @@ class Provider:
 
     def authorize(self, url):
         params = parse_qs(urlsplit(url).query)
+        self.authorizations.append(params)
         code = secrets.token_urlsafe(24)
         self.codes[code] = params
         return {'code': code, 'state': params['state'][0]}
@@ -112,7 +118,7 @@ class Provider:
 
 
 class WebFixture:
-    """隔離的 Flask-OIDC HTTP 服務，可由其他整合測試重用。"""
+    """隔離的 Flask OAuth2 HTTP 服務，可由其他整合測試重用。"""
     def __init__(self, directory, provider, monitor=None, cache=None):
         import logging
         logging.getLogger('werkzeug').disabled = True
@@ -159,29 +165,16 @@ class SSOTest(unittest.TestCase):
         self.assertIn('Basic ', self.provider.basic_auth[0])
         self.assertNotIn('client_secret', self.provider.exchanges[0])
         self.assertIn('code_verifier', self.provider.exchanges[0])
-        cookie = self.client.cookies.get('array_dev_session')
+        cookie = self.client.cookies.get('array_oauth2_dev_session')
         self.assertNotIn('usr_test', cookie)
         self.assertNotIn('server-only-access-token', cookie)
-        # Flask-OIDC 的 token 保存在私有的伺服器 session，Cookie 只有 SID。
-        self.assertTrue(any(b'server-only-access-token' in record.read_bytes()
+        # 換碼 token 僅在後端請求內用於取得資料，session 只保存個資。
+        self.assertTrue(all(b'server-only-access-token' not in record.read_bytes()
                             for record in Path(self.temp.name, 'sessions').iterdir()))
-
-    def test_package_routes_and_require_login_decorator(self):
-        from flask import g, jsonify
-        oidc = self.web.app.extensions['array_oidc']
-
-        @self.web.app.get('/private')
-        @oidc.require_login
-        def private():
-            return jsonify(sub=g.oidc_user.unique_id)
-
-        self.assertEqual(self.web.app.view_functions['oidc_auth.login'].__module__, 'flask_oidc.views')
-        response = self.client.get(self.web.origin+'/private', timeout=10)
-        self.assertEqual(response.url, self.web.origin+'/private')
-        self.assertEqual(response.json(), {'sub':'usr_test'})
-        # 原生 GET logout 不開放；本站只接受具 Origin／CSRF 的 POST。
-        self.assertEqual(self.client.get(self.web.origin+'/auth/logout').status_code, 405)
-        self.assertEqual(self.user().status_code, 200)
+        params = self.provider.authorizations[-1]
+        self.assertEqual(params['scope'], ['email profile'])
+        self.assertNotIn('nonce', params)
+        self.assertEqual(self.provider.jwks_requests, 0)
 
     def test_wrong_state_missing_cookie_and_replay_are_rejected(self):
         from urllib.parse import urlencode
@@ -200,39 +193,28 @@ class SSOTest(unittest.TestCase):
         self.assertIn('error=login_failed', self.client.get(callback).url)
         self.assertEqual(len(self.provider.exchanges), 1)
 
-    def test_invalid_id_token_and_userinfo_are_rejected(self):
-        for claims in [{'iss':'https://evil.test'}, {'aud':'another-app'}, {'nonce':'wrong'},
-                       {'exp':1}, {'sub':''}, {'iat':int(time.time())+1000}]:
-            with self.subTest(claims=claims):
-                self.provider.claims = claims
-                self.assertIn('error=login_failed', self.login().url)
-                self.assertEqual(self.user().status_code, 401)
-        self.provider.claims = {}
-        for profile, status in [({'sub':'other-user'},200), ({},200), ({},401), ({},503)]:
+    def test_invalid_userinfo_and_expired_token_are_rejected(self):
+        for profile, status in [({},200), ({'sub':''},200), ({'sub':1},200), ({},401), ({},503)]:
             self.provider.profile, self.provider.profile_status = profile, status
             with self.subTest(profile=profile, status=status):
                 self.assertIn('error=login_failed', self.login().url)
                 self.assertEqual(self.user().status_code, 401)
+        self.provider.profile, self.provider.profile_status = {'sub':'api_user'}, 200
+        self.provider.expires_in = 0
+        self.assertIn('error=login_failed', self.login().url)
+        self.provider.expires_in = 900
+        self.provider.extra_token = {'id_token':'unexpected-oidc-token'}
+        self.assertIn('error=login_failed', self.login().url)
+        self.assertEqual(self.user().status_code, 401)
 
-    def test_signature_algorithm_missing_token_and_expired_state(self):
-        from joserfc.jwk import OctKey
-        original = self.provider.key
-        self.provider.jwks_key = original
-        for key, alg, missing in [(RSAKey.generate_key(2048, parameters={'kid':'test-key'}), 'RS256', False),
-                                 (OctKey.generate_key(256, parameters={'kid':'test-key'}), 'HS256', False),
-                                 (original, 'RS256', True)]:
-            self.provider.key, self.provider.alg, self.provider.without_id_token = key, alg, missing
-            self.assertIn('error=login_failed', self.login().url)
-            self.assertEqual(self.user().status_code, 401)
-        self.provider.key, self.provider.alg, self.provider.without_id_token = original, 'RS256', False
+    def test_expired_state_is_rejected(self):
         start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
         params = self.provider.authorize(start.headers['Location'])
         from urllib.parse import urlencode
-        exchanges = len(self.provider.exchanges)
         with patch('cachelib.file.time', return_value=time.time()+301):
             result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params))
         self.assertIn('error=login_failed', result.url)
-        self.assertEqual(len(self.provider.exchanges), exchanges)
+        self.assertEqual(self.provider.exchanges, [])
 
     def test_wrong_secret_and_provider_failure(self):
         self.provider.client_secret = 'rotated-secret'
@@ -245,24 +227,24 @@ class SSOTest(unittest.TestCase):
 
     def test_logout_revokes_old_cookie_and_expiry_blocks_access(self):
         self.login()
-        cookie = self.client.cookies.get('array_dev_session')
+        cookie = self.client.cookies.get('array_oauth2_dev_session')
         identity = self.client.get(self.web.origin+'/api/auth/session').json()
         result = self.client.post(self.web.origin+'/auth/logout', json={},
             headers={'Origin': self.web.origin, 'X-CSRF-Token':identity['csrfToken']})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(self.user().status_code, 401)
-        self.client.cookies.set('array_dev_session', cookie, domain='127.0.0.1', path='/')
+        self.client.cookies.set('array_oauth2_dev_session', cookie, domain='127.0.0.1', path='/')
         self.assertEqual(self.user().status_code, 401)
         self.login()
         client = self.web.app.test_client()
-        client.set_cookie('array_dev_session', self.client.cookies.get('array_dev_session'))
+        client.set_cookie('array_oauth2_dev_session', self.client.cookies.get('array_oauth2_dev_session'))
         with client.session_transaction() as saved: saved['expiresAt'] = 0
         self.assertEqual(self.user().status_code, 401)
 
-    def test_only_openid_and_missing_optional_fields(self):
+    def test_oauth_scopes_and_missing_optional_fields(self):
         self.provider.profile = {'sub':'usr_test'}
         start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
-        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['openid'])
+        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['email profile'])
         self.client.get(start.headers['Location'])
         self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
 
@@ -271,7 +253,7 @@ class SSOTest(unittest.TestCase):
                   'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':'test-secret',
                   'SESSION_DIRECTORY':str(Path(self.temp.name)/'production'), 'TESTING':True}
         for changes in [{'APP_ORIGIN':'http://array.example.test'}, {'SSO_CLIENT_ID':''},
-                        {'SSO_CLIENT_SECRET':''}]:
+                        {'SSO_CLIENT_SECRET':''}, {'OAUTH_SCOPES':'openid'}]:
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 create_app(config={**config, **changes})
         app = create_app(config=config)
@@ -280,13 +262,20 @@ class SSOTest(unittest.TestCase):
             saved.update(user={'sub':'usr_test'}, csrfToken='test', expiresAt=time.time()+300)
         result = client.get('/api/me')
         self.assertEqual(result.status_code, 200)
-        cookie = client.get_cookie('__Host-array_session')
+        cookie = client.get_cookie('__Host-array_oauth2_session')
         self.assertTrue(cookie.secure)
         self.assertTrue(cookie.http_only)
         self.assertTrue(cookie.origin_only)
         self.assertEqual(cookie.same_site, 'Lax')
         self.assertEqual(cookie.path, '/')
         self.assertNotIn('Set-Cookie', result.headers)
+
+    def test_oidc_session_namespace_is_not_accepted(self):
+        sid = secrets.token_urlsafe(32)
+        self.web.app.config['SESSION_CACHELIB'].set('session:'+sid,
+            {'user':{'sub':'old-oidc-user'}, 'expiresAt':time.time()+300}, 300)
+        self.client.cookies.set('array_oauth2_dev_session', sid, domain='127.0.0.1', path='/')
+        self.assertEqual(self.user().status_code, 401)
 
     def test_cross_origin_userinfo_endpoint_is_rejected(self):
         self.provider.userinfo_url = 'https://evil.test/me'
