@@ -414,3 +414,11 @@ main 使用 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 使用 OAUTH2_CLIENT_ID
 OAuth2 分支移除 discovery，使用完整的授權 URL、token URL、資料 API、callback 與 scopes。
 main 僅同步兩份共享 env 範例與說明，OIDC 執行程式、discovery 與驗證不變。
 既有 .env 不自動覆寫；五個新欄位由 OAuth2 分支讀取，main 忽略。
+
+
+## Python refresh token（2026-11-13）
+
+兩分支新增後端 access token 更新、refresh token 輪替、SQL 多實例競爭控制與失敗清除。
+登入資料不在換新時同步；OIDC 新 ID token 仍驗證，不使用它更新個資。
+原生 SQLite 與 Python Workers D1 共用流程；既有 JavaScript Worker 未變更。
+client 必須開放 offline_access 並重新同意，詳見 [設定與行為](python-sso-test.md#refresh-token)。
