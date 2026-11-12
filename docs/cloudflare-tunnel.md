@@ -80,7 +80,7 @@ Python 用 Waitress，Windows／Linux 都支援。HTTP scheme 採 APP_ORIGIN，�
 
 ## Docker：Demo 與主機共用
 
-複製 `.env.example` 為 `.env`，填入 APP_ORIGIN、SSO_CLIENT_ID／SECRET 與 CLOUDFLARE_TUNNEL_TOKEN。
+複製 `.env.example` 為 `.env`，填入 APP_ORIGIN、OIDC_CLIENT_ID／SECRET 與 CLOUDFLARE_TUNNEL_TOKEN。
 APP_ORIGIN 用 `https://array.cirenjhong.com`；完整主程式另需至少 32 字元隨機 MES_SERVICE_TOKEN。
 connector token 只提供給 cloudflared，Flask 不取得它；MES 不取得 SSO secret。
 原 Worker 的變數不會自動帶到本機。
