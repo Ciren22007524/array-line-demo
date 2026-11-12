@@ -112,6 +112,8 @@ class TokenLifecycle:
                                 ('auth_time' in claims and 'auth_time' in original and claims['auth_time'] != original['auth_time'])):
                             raise ValueError('Refresh identity changed')
                     token = dict(current, **fresh)
+                    if self.oidc:
+                        token['userinfo'] = current['userinfo']
                     # 不把新 ID claims 當作個資同步；原始登入身分保持固定。
                     stage = 'save'
                     row = self.store.execute('UPDATE auth_cache SET value=? WHERE key=? AND value=? AND expires>? RETURNING value',
