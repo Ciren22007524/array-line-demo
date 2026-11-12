@@ -59,7 +59,7 @@ Cloudflare 會建立 Tunnel 的 DNS；同一 hostname 不要再被 Worker route 
 ```powershell
 py -m poetry install
 # 先在 repo 的 .env 設定 APP_ORIGIN=https://array.cirenjhong.com，及 SSO client ID／secret。
-py -m poetry run python services/fdc/sso_test.py
+py -m poetry run sso
 ```
 
 第二個 Terminal 安裝並啟動 connector（安裝後可能需重開 Terminal）：
