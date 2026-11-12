@@ -44,7 +44,7 @@ Flask-OIDC 2.4.0 沒有預設啟用 PKCE，也沒有核對 UserInfo sub，因此
 
 ```sh
 poetry install
-poetry run python services/fdc/sso_test.py
+poetry run sso
 ```
 
 先在 repo 根目錄 `.env` 填入 APP_ORIGIN、SSO_ISSUER、SSO_CLIENT_ID、SSO_CLIENT_SECRET。
