@@ -20,15 +20,14 @@ UserInfo sub 必須與 Authlib 已驗證的 ID token 相同；端點限 issuer �
 
 ## 啟動完整主程式
 
-需求：Java 25、Python 3.11+，已注入上述設定。
+需求：Java 25、Python 3.11+，本機推薦 [Poetry＋.env](local-development.md)。Python CLI 自動讀取 repo 根目錄 `.env`，Java MES 仍須注入 MES_SERVICE_TOKEN。
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r services/fdc/requirements.txt
-python3 scripts/fetch_deps.py
+poetry install
+poetry run python scripts/fetch_deps.py
 # 兩個終端依序啟動：
 java --enable-native-access=ALL-UNNAMED -cp 'build/deps/*' services/mes/MesServer.java
-.venv/bin/python services/fdc/monitor.py
+poetry run python services/fdc/monitor.py
 ```
 
 或 `docker compose --profile monitor up --build -d`。
