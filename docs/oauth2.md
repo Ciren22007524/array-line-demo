@@ -60,7 +60,7 @@ poetry run sso
 | --- | --- | --- |
 | 端點設定 | issuer discovery | 授權／換碼／資料 API URL 明確必填 |
 | callback | 程式依 APP_ORIGIN 組合 | OAUTH2_REDIRECT_URI 明確必填 |
-| scopes | 固定 openid | OAUTH2_SCOPES 明確必填，不含 openid |
+| scopes | 固定 openid offline_access | OAUTH2_SCOPES 明確必填，不含 openid |
 | 身分資料 | 驗證 ID token 並核對 UserInfo | auth-service Bearer 資料 API |
 | 啟動 | poetry run sso／main.py | poetry run sso／main.py |
 

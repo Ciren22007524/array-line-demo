@@ -79,7 +79,7 @@ class PythonPageTest(unittest.TestCase):
     def test_openid_only_missing_profile_and_failed_callback(self):
         self.provider.profile = {'sub': 'usr_test'}
         start = self.client.get(self.origin+'/auth/login', allow_redirects=False, timeout=10)
-        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['email profile'])
+        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['email profile offline_access'])
         logged_in = self.client.get(start.headers['Location'], timeout=10)
         self.assertEqual(logged_in.text.count('未提供'), 2)
         failed = self.get('/auth/callback?code=not-valid&state=wrong')

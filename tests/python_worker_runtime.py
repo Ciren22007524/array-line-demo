@@ -15,6 +15,7 @@ from client_settings import MODE
 
 project = ROOT/'cloudflare/python-app'
 provider = Provider()
+provider.expires_in = 10
 client = requests.Session()
 client.trust_env = False
 origin = 'http://127.0.0.1:8790'
@@ -71,14 +72,18 @@ try:
             response = client.get(origin+'/auth/login', timeout=20)
             assert response.url == origin+'/', (response.url, response.text)
             identity = client.get(origin+'/api/auth/session').json()
-            assert identity['user'] == provider.profile, identity
-            assert 'code_verifier' in provider.exchanges[-1]
+            assert identity.get('user') == provider.profile, (identity, provider.refresh_count, [list(body) for body in provider.exchanges])
+            assert 'code_verifier' in provider.exchanges[0]
+            assert provider.refresh_count == 1, provider.exchanges
+            assert provider.exchanges[-1]['grant_type'] == ['refresh_token']
+            assert provider.userinfo_count == 1
             assert provider.basic_auth[-1].startswith('Basic ')
             assert 'access_token' not in client.get(origin+'/api/me').text
             # 重啟真正 workerd，登入資料必須由 D1 保留。
             stop_worker(process)
             process = start_worker(log)
             assert client.get(origin+'/api/me').json()['user'] == provider.profile
+            assert provider.refresh_count == 1  # 重啟後使用 D1 的新 token，不再次輪替。
             sid = client.cookies.get('array_oauth2_dev_session')
             result = client.post(origin+'/auth/logout', json={}, headers={
                 'Origin':origin, 'X-CSRF-Token':identity['csrfToken']})
@@ -95,7 +100,7 @@ try:
             provider.profile = {}
             assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
             assert client.get(origin+'/api/me').status_code == 401
-            assert provider.authorizations[-1]['scope'] == ['email profile']
+            assert provider.authorizations[-1]['scope'] == ['email profile offline_access']
             assert 'nonce' not in provider.authorizations[-1]
             assert provider.jwks_requests == 0
             assert provider.discovery_requests == 0
