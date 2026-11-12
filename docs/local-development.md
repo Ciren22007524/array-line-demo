@@ -1,3 +1,5 @@
+> 此文件對應 oauth2 分支；main 保留 OIDC。詳見 [兩版本比較](oauth2.md)。
+
 # IntelliJ Terminal：Poetry 本機啟動
 
 本機使用 repo 根目錄的 Poetry 設定；Cloudflare Python Workers 仍使用其獨立的 uv／pywrangler 設定。
@@ -33,7 +35,7 @@ SSO_ALLOW_INSECURE_LOCAL=1
 ```
 
 auth-service 必須允許完全相同的 callback：`http://127.0.0.1:8083/auth/callback`。
-只需 `openid`；不需要 MES_SERVICE_TOKEN、Node.js、Java 或 Tunnel 即可啟動 SSO 測試。
+需允許 `email profile`（或 OAUTH_SCOPES 選用的資料範圍）；不需要 MES_SERVICE_TOKEN、Node.js、Java 或 Tunnel 即可啟動 SSO 測試。
 
 ## 每次啟動
 

@@ -11,6 +11,8 @@ try:
 except ImportError:
     TEMPLATE = json.loads((ROOT / 'apps/sso-test/page.json').read_text(encoding='utf-8'))['html']
 
+TEMPLATE = TEMPLATE.replace('ARRAY / SSO TEST', 'ARRAY / OAUTH 2.0 TEST').replace('ARRAY · SSO 測試', 'ARRAY · OAuth 2.0 測試')
+
 
 def page(session, error=False):
     """僅將已驗證 session 的顯示資料填入共用版型，不輸出 token。"""
@@ -26,8 +28,8 @@ def page(session, error=False):
     else:
         content = '<a href="/auth/login">Auth-Service 登入 →</a>'
     parts = {
-        'heading': '後端 SSO 登入成功' if user else '測試集中式 SSO 登入',
-        'description': '' if user else '<p>Cloudflare SSO 測試入口</p>',
+        'heading': 'OAuth 2.0 登入成功' if user else '測試 OAuth 2.0 登入',
+        'description': '' if user else '<p>OAuth 2.0 測試入口</p>',
         'error': '<p class="error" role="alert">登入未完成，請重新登入。<br><small>SSO_LOGIN_FAILED</small></p>' if error else '',
         'content': content,
         'footer': '' if user else '<footer>登出本站會撤銷本站 session，保留集中式 SSO 與 Google 登入。</footer>',

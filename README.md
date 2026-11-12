@@ -1,13 +1,17 @@
 # array-line-demo
 
-**同一份 Flask／Flask-OIDC 支援主機與 Cloudflare Python Workers。**
+**這是 `oauth2` 分支；`main` 保留 OIDC。兩個分支都有相同的 Poetry／IDE 短啟動入口。**
 
-- [純 Cloudflare 的 Python SSO 測試](docs/python-workers.md)：不需本機常駐或 Tunnel，D1 保存 session。
-- [IntelliJ／Poetry 本機啟動](docs/local-development.md)：設定一次 `.env`，以 `poetry run sso` 啟動。
-- [完整流片 Demo＋Tunnel](docs/cloudflare-tunnel.md)：現有 Java MES 與 Python 主程式；完整 Demo 的全 Cloudflare 部署仍待定案。
+```sh
+poetry install
+poetry run sso
+```
 
-[舊 JavaScript Worker](docs/cloudflare-sso-test.md) 暫留回退，不再作新登入整合入口。
-`npm run deploy` 仍只部署舊 Worker；Python Workers 請用新文件的 pywrangler 指令。
+也可在 IntelliJ 直接 Run 根目錄 main.py，設定自動讀 .env。
+[OAuth2 串接與兩版本比較](docs/oauth2.md) · [本機設定](docs/local-development.md) · [Python Workers](docs/python-workers.md)
+
+本分支以 Authlib 執行 OAuth2 授權碼／PKCE，從 auth-service 的使用者資料 API 取得資料，
+不請求 openid、不使用 ID token／nonce／JWKS。舊 JavaScript Worker 仍是 OIDC，勿用 npm run deploy 部署此版本。
 
 以機台模擬器建立可操作的 Array 產線軟體 demo，模擬生產環境上會遇到的問題。
 採單一 monorepo，各服務逐步獨立部署。目前實作 MES 批次與片號、依路線過站、hold／release 與操作履歷。
@@ -82,7 +86,7 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | 已實作健康檢查、批次、片號、過站、hold／release 與履歷。 |
-| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Flask-OIDC／requests）。 |
+| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Authlib OAuth2／requests）。 |
 | `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
 | `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
 | `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |
