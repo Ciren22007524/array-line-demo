@@ -33,8 +33,8 @@ uv run --directory cloudflare/python-app pywrangler d1 create array-oauth2-sessi
 
 ```sh
 uv run --directory cloudflare/python-app pywrangler d1 migrations apply SESSION_DB --remote
-uv run --directory cloudflare/python-app pywrangler secret put SSO_CLIENT_ID
-uv run --directory cloudflare/python-app pywrangler secret put SSO_CLIENT_SECRET
+uv run --directory cloudflare/python-app pywrangler secret put OAUTH2_CLIENT_ID
+uv run --directory cloudflare/python-app pywrangler secret put OAUTH2_CLIENT_SECRET
 uv run --directory cloudflare/python-app pywrangler deploy
 ```
 
@@ -95,3 +95,5 @@ CI 實際啟動 workerd／Pyodide 與本機 D1，使用隔離 OAuth2 provider �
 開發執行環境不允許 `index.pyodide.org`，因此 Workers runtime 驗證在標準 GitHub hosted runner 執行。
 
 參考：[Cloudflare 官方 Flask 支援](https://developers.cloudflare.com/workers/languages/python/packages/flask/)。
+
+Workers 也會依本分支選擇對應 client；舊 SSO_CLIENT_ID／SECRET 仍相容，不能混搭新 ID 與舊 secret。

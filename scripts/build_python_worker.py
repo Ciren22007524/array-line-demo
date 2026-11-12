@@ -6,7 +6,7 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 target = ROOT / 'cloudflare/python-app/.worker-build'
 target.mkdir(parents=True, exist_ok=True)
-for name in ('web.py', 'auth.py', 'pages.py', 'sql_cache.py'):
+for name in ('web.py', 'client_settings.py', 'auth.py', 'pages.py', 'sql_cache.py'):
     shutil.copyfile(ROOT / 'services/fdc' / name, target / name)
 shutil.copyfile(ROOT / 'cloudflare/python-app/worker.py', target / 'worker.py')
 html = json.loads((ROOT / 'apps/sso-test/page.json').read_text(encoding='utf-8'))['html']
