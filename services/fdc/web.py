@@ -13,6 +13,7 @@ from flask_session import Session
 from flask import Flask, Response, jsonify, redirect, request, send_file, session
 from werkzeug.exceptions import HTTPException
 from auth import configure_auth
+from client_settings import client_config
 from pages import page
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,9 +23,9 @@ def create_app(monitor=None, config=None):
     app = Flask(__name__, static_folder=None)
     app.config.update(APP_ORIGIN=os.environ.get('APP_ORIGIN', ''),
         SSO_ISSUER=os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
-        SSO_CLIENT_ID=os.environ.get('SSO_CLIENT_ID', ''), SSO_CLIENT_SECRET=os.environ.get('SSO_CLIENT_SECRET', ''),
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
+    app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
     issuer = app.config['SSO_ISSUER'].rstrip('/')
     for value in (issuer, app.config['APP_ORIGIN']):

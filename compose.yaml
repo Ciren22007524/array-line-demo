@@ -25,8 +25,12 @@ services:
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-https://array.cirenjhong.com}
       SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
-      SSO_CLIENT_ID: ${SSO_CLIENT_ID:?Set the registered backend client ID}
-      SSO_CLIENT_SECRET: ${SSO_CLIENT_SECRET:?Set the backend client secret}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OAUTH2_CLIENT_ID: ${OAUTH2_CLIENT_ID:-}
+      OAUTH2_CLIENT_SECRET: ${OAUTH2_CLIENT_SECRET:-}
+      SSO_CLIENT_ID: ${SSO_CLIENT_ID:-}
+      SSO_CLIENT_SECRET: ${SSO_CLIENT_SECRET:-}
       MES_SERVICE_TOKEN: ${MES_SERVICE_TOKEN:?Set a random internal service token of at least 32 characters}
     volumes:
       - monitor-data:/data
