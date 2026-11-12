@@ -99,7 +99,7 @@ try:
             provider.profile = {}
             assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
             assert client.get(origin+'/api/me').status_code == 401
-            assert provider.authorizations[-1]['scope'] == ['email profile']
+            assert provider.authorizations[-1]['scope'] == ['email profile offline_access']
             assert 'nonce' not in provider.authorizations[-1]
             assert provider.jwks_requests == 0
             assert provider.discovery_requests == 0
