@@ -384,3 +384,16 @@ README 與 IntelliJ／SSO／Tunnel 文件同步更新，Windows 可用 py -m poe
 驗證：Poetry check／install／export、插件缺少時自動安裝、Poetry 啟動真實 CLI 從 UTF-8 BOM .env 完成登入，
 以及環境變數優先序、原頁面與真實 Java／Python 整合。CI 加入獨立 Poetry 本機啟動驗證。
 沒有修改 Cloudflare、DNS、auth-service、正式變數或本機使用者的 .env。
+
+## 2026-11-12：簡化專案啟動入口
+
+使用者要求不再輸入 services/fdc 的內部路徑。Poetry 正式安裝專案的 console entrypoints：
+poetry run sso 與 poetry run monitor；補上根目錄 main.py，IDE 選 Poetry interpreter 後可直接 Run。
+短入口只委派到既有服務 main，不複製登入、設定或模擬邏輯。
+
+升級後執行一次 poetry install 即可註冊指令，仍自動讀 .env；沒有加入額外任務 runner 或啟動插件。
+封裝設定包含原 Python／模擬器與網頁資產，避免入口安裝後缺少實際服務檔案。
+更新文件與 CI；本機 dotenv 登入測試改為執行已安裝的 sso 指令，而非透過原檔案路徑。
+
+驗證：Poetry 安裝、lock 檢查、兩個短指令 --help，以及短指令的實際 Waitress／OIDC 登入與環境優先序。
+完整 monitor 仍需先啟動 Java MES，該依賴沒有被短指令自動省略或隱藏。

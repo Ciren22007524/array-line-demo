@@ -27,7 +27,7 @@ poetry install
 poetry run python scripts/fetch_deps.py
 # 兩個終端依序啟動：
 java --enable-native-access=ALL-UNNAMED -cp 'build/deps/*' services/mes/MesServer.java
-poetry run python services/fdc/monitor.py
+poetry run monitor
 ```
 
 或 `docker compose --profile monitor up --build -d`。
