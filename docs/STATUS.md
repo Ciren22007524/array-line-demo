@@ -415,3 +415,13 @@ Cookie／session prefix 與 OIDC 分開，切換模式不接受另一版的登�
 驗證涵蓋 scope／無 nonce／不讀 JWKS／無 ID token、Basic／PKCE、錯誤 state／secret／資料 API、
 過期／重放、Cookie 隔離、選用資料缺漏、跨實例 session、真實 Java／Python 與 Workers／D1 回歸。
 正式 auth-service 新版部署與 client 授權範圍仍須實際驗收，本輪未修改其程式、正式變數或 client。
+
+
+## 2026-11-13：兩分支共用設定檔、分別選擇 client
+
+main 使用 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 使用 OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET。
+.env 範例在兩分支保持相同，APP_ORIGIN／SSO_ISSUER／本機開關共用；輪流啟動可登記同一 callback。
+保留舊 SSO_CLIENT_ID／SECRET 整組相容；只要填了新組任一欄就要求完整新組，絕不混用舊 secret。
+相同選擇邏輯供本機 Flask、Docker 與 Python Workers 使用，不改登入協定或啟動方式。
+驗證包含雙組選擇、舊設定、部分設定防混用、真實 CLI dotenv 登入及 Workers runtime。
+未改使用者 .env、正式 secrets 或 auth-service client 註冊。

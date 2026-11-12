@@ -26,7 +26,7 @@ poetry run sso
 
 第一次沒有本機 oauth2 branch 時，可用 `git fetch origin`、`git switch --track origin/oauth2`。
 也可以在 IntelliJ 直接 Run 根目錄 main.py，Python interpreter 選 Poetry 的 `.venv`。
-`.env` 沿用相同的 APP_ORIGIN、SSO_ISSUER、SSO_CLIENT_ID／SECRET；不覆寫你的檔案。
+`.env` 沿用相同的 APP_ORIGIN、SSO_ISSUER、OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET；不覆寫你的檔案。
 切回 OIDC 時執行 `git switch main`、`poetry install`，再用相同指令啟動。
 
 預設本機 `http://127.0.0.1:8083`，callback 為 `http://127.0.0.1:8083/auth/callback`。

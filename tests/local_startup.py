@@ -11,6 +11,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sso import Provider, ROOT
+from client_settings import MODE
 
 
 class LocalStartupTest(unittest.TestCase):
@@ -25,12 +26,17 @@ class LocalStartupTest(unittest.TestCase):
         env = os.environ.copy()
         for name in ('APP_ORIGIN', 'SSO_ISSUER', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_ALLOW_INSECURE_LOCAL'):
             env.pop(name, None)
+        prefix = MODE.upper()
+        other = 'OAUTH2' if prefix == 'OIDC' else 'OIDC'
+        for name in ('OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'OAUTH2_CLIENT_ID', 'OAUTH2_CLIENT_SECRET'):
+            env.pop(name, None)
         if override:
-            env['SSO_CLIENT_SECRET'] = provider.client_secret
+            env[prefix+'_CLIENT_SECRET'] = provider.client_secret
         with TemporaryDirectory() as directory, TemporaryFile(mode='w+') as log:
             path = Path(directory)/'.env'
             path.write_text('# 本機設定\n'+f'APP_ORIGIN={origin}\nSSO_ISSUER={provider.issuer}\n'
-                'SSO_CLIENT_ID=array\n'+f'SSO_CLIENT_SECRET="{"wrong" if override else provider.client_secret}"\n'
+                f'{other}_CLIENT_ID=wrong-client\n{other}_CLIENT_SECRET=wrong-secret\n'+
+                f'{prefix}_CLIENT_ID=array\n'+f'{prefix}_CLIENT_SECRET="{"wrong" if override else provider.client_secret}"\n'
                 'SSO_ALLOW_INSECURE_LOCAL=1\n', encoding='utf-8-sig')
             command = [str(Path(sys.executable).parent / ('sso.exe' if os.name == 'nt' else 'sso')), '--port', str(port),
                        '--env-file', str(path), '--session-directory', str(Path(directory)/'sessions')]

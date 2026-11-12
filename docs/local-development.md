@@ -1,3 +1,6 @@
+> 共用 `.env`：main 讀 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 讀 OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET。
+> APP_ORIGIN、SSO_ISSUER 與本機開關共用；舊 SSO_CLIENT_ID／SECRET 仍相容。填入新組任一欄位後，必須成對填齊，不會混用舊 secret。
+
 > 此文件對應 oauth2 分支；main 保留 OIDC。詳見 [兩版本比較](oauth2.md)。
 
 # IntelliJ Terminal：Poetry 本機啟動
@@ -29,8 +32,10 @@ if (!(Test-Path .env)) { Copy-Item .env.local.example .env }
 ```dotenv
 APP_ORIGIN=http://127.0.0.1:8083
 SSO_ISSUER=https://auth.cirenjhong.com
-SSO_CLIENT_ID=填入註冊的client_id
-SSO_CLIENT_SECRET=填入註冊的client_secret
+OIDC_CLIENT_ID=填入OIDC註冊的client_id
+OIDC_CLIENT_SECRET=填入OIDC註冊的client_secret
+OAUTH2_CLIENT_ID=填入OAuth2註冊的client_id
+OAUTH2_CLIENT_SECRET=填入OAuth2註冊的client_secret
 SSO_ALLOW_INSECURE_LOCAL=1
 ```
 

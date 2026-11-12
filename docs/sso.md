@@ -9,7 +9,7 @@
 | --- | --- |
 | APP_ORIGIN | 外部 origin，與 callback 註冊對應 |
 | SSO_ISSUER | 預設 https://auth.cirenjhong.com |
-| SSO_CLIENT_ID／SSO_CLIENT_SECRET | confidential client 的註冊資料 |
+| OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET | confidential client 的註冊資料 |
 | OAUTH_SCOPES | 預設 email profile，可只申請其中一項，不含 openid |
 | MES_SERVICE_TOKEN | 完整主程式的內部共用 token，至少32字元 |
 
