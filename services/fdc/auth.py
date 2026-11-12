@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from authlib.integrations.flask_client import OAuth
 from flask import jsonify, redirect, request, session
+from token_lifecycle import TokenLifecycle
 
 
 def configure_auth(app):
@@ -26,11 +27,12 @@ def configure_auth(app):
         client_kwargs={'scope':' '.join(scopes), 'code_challenge_method':'S256',
                        'token_endpoint_auth_method':'client_secret_basic', 'default_timeout':8})
     client.framework.expires_in = 300
+    lifecycle = TokenLifecycle(app, client, refresh_required='offline_access' in scopes)
 
     @app.get('/auth/login')
     def oauth_login():
-        session.clear()
-        return client.authorize_redirect(app.config['OAUTH2_REDIRECT_URI'])
+        lifecycle.clear()
+        return client.authorize_redirect(app.config['OAUTH2_REDIRECT_URI'], **({'prompt':'consent'} if 'offline_access' in scopes else {}))
 
     @app.get('/auth/callback')
     def oauth_callback():
@@ -52,12 +54,13 @@ def configure_auth(app):
         session.clear()
         session.update(user={key:user.get(key, '') if isinstance(user.get(key, ''), str) else ''
                              for key in ('sub', 'email', 'name')},
-                       csrfToken=secrets.token_urlsafe(32), expiresAt=min(expires, time.time()+3600))
+                       csrfToken=secrets.token_urlsafe(32), expiresAt=time.time()+3600)
+        lifecycle.save(token)
         session.permanent = True
         app.session_interface.regenerate(session)
         return redirect(app.config['APP_ORIGIN']+'/')
 
     @app.post('/auth/logout')
     def logout():
-        session.clear()
+        lifecycle.clear()
         return jsonify(ok=True) if request.is_json else redirect('/')
