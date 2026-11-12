@@ -149,7 +149,7 @@ class RefreshTest(unittest.TestCase):
     def test_oidc_refreshed_id_token_validation(self):
         if not hasattr(self.provider, 'key'):
             self.skipTest('OAuth2 has no ID token')
-        self.provider.refresh_claims = {}
+        self.provider.refresh_claims = {'auth_time':int(time.time())-5}
         self.due()
         self.assertEqual(self.me().status_code, 200)
         self.provider.refresh_claims = {'sub':'another-user'}
