@@ -1,5 +1,5 @@
 > 共用 `.env`：main 讀 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 讀 OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET。
-> APP_ORIGIN、SSO_ISSUER 與本機開關共用；舊 SSO_CLIENT_ID／SECRET 仍相容。填入新組任一欄位後，必須成對填齊，不會混用舊 secret。
+> APP_ORIGIN 與本機開關共用；SSO_ISSUER 只供 OIDC 使用，OAuth2 必須另外明確填寫五個端點／範圍設定；舊 SSO_CLIENT_ID／SECRET 仍相容。填入新組任一欄位後，必須成對填齊，不會混用舊 secret。
 
 > 此文件對應 oauth2 分支；main 保留 OIDC。詳見 [兩版本比較](oauth2.md)。
 
@@ -37,10 +37,15 @@ OIDC_CLIENT_SECRET=填入OIDC註冊的client_secret
 OAUTH2_CLIENT_ID=填入OAuth2註冊的client_id
 OAUTH2_CLIENT_SECRET=填入OAuth2註冊的client_secret
 SSO_ALLOW_INSECURE_LOCAL=1
+OAUTH2_AUTHORIZATION_URL=https://auth.cirenjhong.com/oidc/auth
+OAUTH2_TOKEN_URL=https://auth.cirenjhong.com/oidc/token
+OAUTH2_USERINFO_URL=https://auth.cirenjhong.com/oidc/userinfo
+OAUTH2_REDIRECT_URI=http://127.0.0.1:8083/auth/callback
+OAUTH2_SCOPES="email profile"
 ```
 
 auth-service 必須允許完全相同的 callback：`http://127.0.0.1:8083/auth/callback`。
-需允許 `email profile`（或 OAUTH_SCOPES 選用的資料範圍）；不需要 MES_SERVICE_TOKEN、Node.js、Java 或 Tunnel 即可啟動 SSO 測試。
+需允許 `email profile`（或 OAUTH2_SCOPES 選用的資料範圍）；不需要 MES_SERVICE_TOKEN、Node.js、Java 或 Tunnel 即可啟動 SSO 測試。
 
 ## 每次啟動
 
@@ -66,7 +71,7 @@ Poetry 負責環境與依賴；auth-service 的網路連線與 callback 登記�
 ## 完整主程式
 
 Poetry 同樣管理 Python 監控後端；Java MES 保留原方式啟動，不會由 Poetry 自動啟動。
-`.env` 改用 `APP_ORIGIN=http://127.0.0.1:8082`、保留本機 HTTP 開關，callback 同步改為 8082，
+`.env` 改用 `APP_ORIGIN=http://127.0.0.1:8082`、保留本機 HTTP 開關，OAUTH2_REDIRECT_URI 與註冊 callback 同步改為 8082，
 並填入至少 32 字元的 MES_SERVICE_TOKEN。兩個 Terminal 依序執行：
 
 ```powershell

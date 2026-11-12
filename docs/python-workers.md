@@ -5,6 +5,7 @@
 **Flask 可以直接部署 Workers。** 本入口打包 `services/fdc/web.py`、`auth.py`、`pages.py` 與既有頁面資產，
 與本機版本共用 Authlib OAuth2；不使用 Tunnel，也不重新寫 JavaScript 登入。
 主機用 Waitress，Workers 用官方 WSGI adaptor，儲存透過 CacheLib 介面切換。
+OAuth2 使用明確的五個設定欄位，不讀取任何 discovery；完整設定見 [OAuth2 設定](oauth2.md)。
 
 ## 本次範圍
 
@@ -46,7 +47,11 @@ manifest 預設：
 
 ```text
 APP_ORIGIN=https://array.cirenjhong.com
-SSO_ISSUER=https://auth.cirenjhong.com
+OAUTH2_AUTHORIZATION_URL=https://auth.cirenjhong.com/oidc/auth
+OAUTH2_TOKEN_URL=https://auth.cirenjhong.com/oidc/token
+OAUTH2_USERINFO_URL=https://auth.cirenjhong.com/oidc/userinfo
+OAUTH2_REDIRECT_URI=https://array.cirenjhong.com/auth/callback
+OAUTH2_SCOPES="email profile"
 ```
 
 auth-service 的後端 client 必須登記相同 callback：
@@ -55,7 +60,7 @@ auth-service 的後端 client 必須登記相同 callback：
 https://array.cirenjhong.com/auth/callback
 ```
 
-不需要 `SSO_SCOPES`、session secret 或 Tunnel token。若使用另一個測試網域，APP_ORIGIN／callback 要同步修改。
+不需要 `SSO_SCOPES`、session secret 或 Tunnel token。若使用另一個測試網域，APP_ORIGIN／OAUTH2_REDIRECT_URI／註冊 callback 要同步修改。
 不要在公開環境啟用 `SSO_ALLOW_INSECURE_LOCAL`。
 
 ## 網域切換
@@ -84,7 +89,7 @@ uv run --directory cloudflare/python-app pywrangler dev
 ```
 
 本機 HTTP 測試可將 APP_ORIGIN 設為 `http://127.0.0.1:8787`、加入 `SSO_ALLOW_INSECURE_LOCAL="1"`，
-auth-service 也要允許 `http://127.0.0.1:8787/auth/callback`。若註冊端不允許本機 callback，使用正式 HTTPS 測試網域。
+OAUTH2_REDIRECT_URI 也要填 `http://127.0.0.1:8787/auth/callback`，auth-service 必須登記同一個值。若註冊端不允許本機 callback，使用正式 HTTPS 測試網域。
 `.dev.vars`、Python venv、vendor 與打包產物已加入 Git ignore。
 D1 的 auth_cache 包含 session 個資／PKCE 交易，須限制管理權限並保護匯出／備份；到期不再接受，寫入時清除過期紀錄。
 

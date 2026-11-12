@@ -1,4 +1,4 @@
-"""以隔離 OIDC provider 驗證後端交換、純 OAuth2 與錯誤拒絕與 HTTP session 邊界。"""
+"""以隔離 OAuth2 server 驗證後端交換、純 OAuth2 與錯誤拒絕與 HTTP session 邊界。"""
 
 import base64
 import hashlib
@@ -14,8 +14,6 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
-from joserfc import jwt
-from joserfc.jwk import RSAKey
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'services/fdc'))
@@ -25,8 +23,6 @@ from werkzeug.serving import make_server
 
 class Provider:
     def __init__(self):
-        self.key = RSAKey.generate_key(2048, parameters={'kid': 'test-key'})
-        self.claims = {}
         self.codes = {}
         self.exchanges = []
         self.down = False
@@ -35,11 +31,9 @@ class Provider:
         self.userinfo_url = None
         self.client_secret = 'local-client-secret'
         self.basic_auth = []
-        self.jwks_key = None
-        self.alg = 'RS256'
-        self.without_id_token = True
         self.authorizations = []
         self.jwks_requests = 0
+        self.discovery_requests = 0
         self.expires_in = 900
         self.extra_token = {}
         owner = self
@@ -56,29 +50,28 @@ class Provider:
             def do_GET(self):
                 if owner.down:
                     return self.send_json(503, {})
-                if self.path == '/userinfo':
+                if self.path in ('/userinfo', '/custom-profile'):
                     if self.headers.get('Authorization') != 'Bearer server-only-access-token':
                         return self.send_json(401, {'error': 'invalid_token'})
                     return self.send_json(owner.profile_status, owner.profile)
                 if self.path == '/jwks':
                     owner.jwks_requests += 1
-                    return self.send_json(200, {'keys': [(owner.jwks_key or owner.key).as_dict()]})
+                    return self.send_json(404, {'error':'no_jwks'})
                 if self.path.startswith('/authorize?'):
                     params = owner.authorize(owner.issuer+self.path)
                     uri = parse_qs(urlsplit(self.path).query)['redirect_uri'][0]
                     from urllib.parse import urlencode
                     self.send_response(303)
-                    self.send_header('Location', uri+'?'+urlencode(params))
+                    self.send_header('Location', uri+'?'+urlencode(params, doseq=True))
                     self.end_headers()
                     return
-                self.send_json(200, {'issuer': owner.issuer, 'authorization_endpoint': owner.issuer+'/authorize',
-                                    'token_endpoint': owner.issuer+'/token', 'jwks_uri': owner.issuer+'/jwks',
-                                    'userinfo_endpoint': owner.userinfo_url or owner.issuer+'/userinfo',
-                                    'code_challenge_methods_supported': ['S256'],
-                                    'id_token_signing_alg_values_supported': ['RS256'],
-                                    'token_endpoint_auth_methods_supported': ['client_secret_basic']})
+                if self.path.startswith('/.well-known/'):
+                    owner.discovery_requests += 1
+                self.send_json(404, {'error':'discovery_not_supported'})
 
             def do_POST(self):
+                if self.path != '/token':
+                    return self.send_json(404, {})
                 body = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
                 owner.exchanges.append(body)
                 basic = self.headers.get('Authorization', '')
@@ -90,11 +83,7 @@ class Provider:
                 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
                 if not auth or challenge != auth['code_challenge'][0] or body.get('redirect_uri') != auth['redirect_uri']:
                     return self.send_json(400, {'error': 'invalid_grant'})
-                now = int(time.time())
-                claims = {'iss': owner.issuer, 'sub': 'usr_test', 'aud': 'array', 'iat': now, 'exp': now+900,
-                          'nonce': auth.get('nonce', [''])[0], **owner.claims}
-                token = '' if owner.without_id_token else jwt.encode({'alg': owner.alg, 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
-                self.send_json(200, {'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
+                self.send_json(200, {'access_token': 'server-only-access-token',
                                      'token_type': 'Bearer', 'expires_in': owner.expires_in, **owner.extra_token})
 
             def log_message(self, *_args):
@@ -104,6 +93,12 @@ class Provider:
         self.issuer = f'http://127.0.0.1:{self.server.server_port}'
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def settings(self, origin):
+        return {'OAUTH2_AUTHORIZATION_URL':self.issuer+'/authorize',
+                'OAUTH2_TOKEN_URL':self.issuer+'/token',
+                'OAUTH2_USERINFO_URL':self.issuer+'/userinfo',
+                'OAUTH2_REDIRECT_URI':origin+'/auth/callback', 'OAUTH2_SCOPES':'email profile'}
 
     def authorize(self, url):
         params = parse_qs(urlsplit(url).query)
@@ -123,13 +118,13 @@ class WebFixture:
         import logging
         logging.getLogger('werkzeug').disabled = True
         self.app = create_app(monitor, {'APP_ORIGIN': 'http://127.0.0.1:1',
-            'SSO_ISSUER': provider.issuer, 'SSO_CLIENT_ID': 'array',
+            **provider.settings('http://127.0.0.1:1'), 'SSO_CLIENT_ID': 'array',
             'SSO_CLIENT_SECRET': provider.client_secret, 'ALLOW_INSECURE_LOCAL': True,
             'SESSION_DIRECTORY': str(Path(directory)/'sessions'), 'SESSION_CACHELIB': cache, 'TESTING': True})
         self.server = make_server('127.0.0.1', 0, self.app, threaded=True)
         self.origin = f'http://127.0.0.1:{self.server.server_port}'
         self.app.config['APP_ORIGIN'] = self.origin
-        self.app.config['OIDC_OVERWRITE_REDIRECT_URI'] = self.origin + '/auth/callback'
+        self.app.config['OAUTH2_REDIRECT_URI'] = self.origin + '/auth/callback'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
@@ -175,16 +170,17 @@ class SSOTest(unittest.TestCase):
         self.assertEqual(params['scope'], ['email profile'])
         self.assertNotIn('nonce', params)
         self.assertEqual(self.provider.jwks_requests, 0)
+        self.assertEqual(self.provider.discovery_requests, 0)
 
     def test_wrong_state_missing_cookie_and_replay_are_rejected(self):
         from urllib.parse import urlencode
-        for kind in ('state', 'cookie', 'issuer'):
+        for kind in ('state', 'cookie', 'duplicate'):
             start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
             params = self.provider.authorize(start.headers['Location'])
             if kind == 'cookie': self.client.cookies.clear()
-            elif kind == 'issuer': params['iss'] = 'https://evil.test'
+            elif kind == 'duplicate': params['code'] = [params['code'], 'duplicate']
             else: params['state'] = 'wrong'
-            result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params))
+            result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params, doseq=True))
             self.assertIn('error=login_failed', result.url)
             self.assertEqual(self.user().status_code, 401)
         start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
@@ -212,7 +208,7 @@ class SSOTest(unittest.TestCase):
         params = self.provider.authorize(start.headers['Location'])
         from urllib.parse import urlencode
         with patch('cachelib.file.time', return_value=time.time()+301):
-            result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params))
+            result = self.client.get(self.web.origin+'/auth/callback?'+urlencode(params, doseq=True))
         self.assertIn('error=login_failed', result.url)
         self.assertEqual(self.provider.exchanges, [])
 
@@ -221,7 +217,7 @@ class SSOTest(unittest.TestCase):
         self.assertIn('error=login_failed', self.login().url)
         self.assertEqual(self.user().status_code, 401)
         self.provider.down = True
-        # Metadata may already be cached, but token/JWKS/UserInfo failures still reject login.
+        # 授權導向不需要連 discovery；資料 API 失敗仍拒絕建立 session。
         start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
         self.assertIn(start.status_code, (302, 503))
 
@@ -249,11 +245,16 @@ class SSOTest(unittest.TestCase):
         self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
 
     def test_production_cookie_and_required_configuration(self):
-        config = {'APP_ORIGIN':'https://array.example.test', 'SSO_ISSUER':'https://auth.example.test',
+        config = {'APP_ORIGIN':'https://array.example.test',
+                  **self.provider.settings('https://array.example.test'),
                   'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':'test-secret',
                   'SESSION_DIRECTORY':str(Path(self.temp.name)/'production'), 'TESTING':True}
+        for key in ('OAUTH2_AUTHORIZATION_URL', 'OAUTH2_TOKEN_URL', 'OAUTH2_USERINFO_URL'):
+            config[key] = 'https://auth.example.test/'+key.lower()
         for changes in [{'APP_ORIGIN':'http://array.example.test'}, {'SSO_CLIENT_ID':''},
-                        {'SSO_CLIENT_SECRET':''}, {'OAUTH_SCOPES':'openid'}]:
+                        {'SSO_CLIENT_SECRET':''}, {'OAUTH2_SCOPES':'openid'}, {'OAUTH2_TOKEN_URL':''},
+                        {'OAUTH2_AUTHORIZATION_URL':''}, {'OAUTH2_USERINFO_URL':''},
+                        {'OAUTH2_REDIRECT_URI':'https://evil.test/auth/callback'}, {'OAUTH2_SCOPES':''}]:
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 create_app(config={**config, **changes})
         app = create_app(config=config)
@@ -277,10 +278,13 @@ class SSOTest(unittest.TestCase):
         self.client.cookies.set('array_oauth2_dev_session', sid, domain='127.0.0.1', path='/')
         self.assertEqual(self.user().status_code, 401)
 
-    def test_cross_origin_userinfo_endpoint_is_rejected(self):
-        self.provider.userinfo_url = 'https://evil.test/me'
-        self.assertEqual(self.login().status_code, 503)
-        self.assertEqual(self.provider.exchanges, [])
+    def test_explicit_user_api_url_and_no_discovery(self):
+        self.web.app.config['OAUTH2_USERINFO_URL'] = self.provider.issuer+'/custom-profile'
+        self.assertEqual(self.login().url, self.web.origin+'/')
+        self.assertEqual(self.user().json()['user'], self.provider.profile)
+        self.assertEqual(self.provider.discovery_requests, 0)
+        self.assertEqual(self.provider.jwks_requests, 0)
+
 
 
 if __name__ == '__main__':

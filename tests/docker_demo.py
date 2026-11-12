@@ -13,7 +13,11 @@ def check(mode):
     command = ['run', '-d', '--rm', '--read-only', '--tmpfs', '/tmp',
         '--mount', 'type=volume,destination=/data', '-p', f'127.0.0.1::{port}',
         '-e', 'APP_ORIGIN=https://array.example.test',
-        '-e', 'SSO_ISSUER=https://auth.example.test', '-e', 'SSO_CLIENT_ID=test-client',
+        '-e', 'OAUTH2_AUTHORIZATION_URL=https://auth.example.test/auth',
+        '-e', 'OAUTH2_TOKEN_URL=https://auth.example.test/token',
+        '-e', 'OAUTH2_USERINFO_URL=https://api.example.test/user',
+        '-e', 'OAUTH2_REDIRECT_URI=https://array.example.test/auth/callback',
+        '-e', 'OAUTH2_SCOPES=email profile', '-e', 'SSO_CLIENT_ID=test-client',
         '-e', 'SSO_CLIENT_SECRET=isolated-test-secret',
         '-e', 'MES_SERVICE_TOKEN=isolated-mes-service-token-more-than-32-characters']
     if mode == 'sso':

@@ -198,7 +198,9 @@ class MonitorTest(unittest.TestCase):
     def test_http_serves_ui_rejects_cross_origin_and_bad_payload(self):
         import time
         base = 'https://array.example.test'
-        app = create_app(self.monitor, {'APP_ORIGIN':base, 'SSO_ISSUER':'https://auth.example.test',
+        app = create_app(self.monitor, {'APP_ORIGIN':base, 'OAUTH2_AUTHORIZATION_URL':'https://auth.example.test/auth',
+            'OAUTH2_TOKEN_URL':'https://auth.example.test/token', 'OAUTH2_USERINFO_URL':'https://auth.example.test/user',
+            'OAUTH2_REDIRECT_URI':base+'/auth/callback', 'OAUTH2_SCOPES':'email profile',
             'SSO_CLIENT_ID':'test', 'SSO_CLIENT_SECRET':'test-secret',
             'SESSION_DIRECTORY':str(Path(self.temp.name)/'sessions'), 'TESTING':True})
         client = app.test_client()

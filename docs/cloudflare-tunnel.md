@@ -23,7 +23,7 @@ flowchart LR
 
 1. Cloudflare Zero Trust → Networks → Connectors／Tunnels，建立 **Cloudflared、遠端管理**的 Tunnel，例如 `array-demo`。
 2. 取得 connector token，保存到自己的環境變數或 `.env`，不提交 Git、不貼到聊天。
-3. auth-service 註冊「有後端／Confidential」client，需允許 `email profile`（或 OAUTH_SCOPES 選用的資料範圍）。callback 填：
+3. auth-service 註冊「有後端／Confidential」client，需允許 `email profile`（或 OAUTH2_SCOPES 選用的資料範圍）。callback 填：
 
    ```text
    https://array.cirenjhong.com/auth/callback
@@ -74,6 +74,7 @@ cloudflared tunnel --no-autoupdate run
 
 Dashboard Service 填 `http://127.0.0.1:8083`。本機健康檢查用 `http://127.0.0.1:8083/health`；
 **登入請開 `https://array.cirenjhong.com`**，不要從 localhost 開始，以免 Cookie 網域不同。
+OAUTH2_REDIRECT_URI 必須明確設為 `https://array.cirenjhong.com/auth/callback`；另填完整 OAUTH2_AUTHORIZATION_URL／TOKEN_URL／USERINFO_URL／SCOPES，見 [設定範例](oauth2.md)。
 不需要 `SSO_ALLOW_INSECURE_LOCAL`。本機 CLI 現在自動讀 repo 根目錄 `.env`；Poetry 安裝方式見 [本機啟動](local-development.md)。
 完整主程式依 [SSO 文件](sso.md) 原生啟動，再把 Tunnel Service 改成 `http://127.0.0.1:8082`。
 
