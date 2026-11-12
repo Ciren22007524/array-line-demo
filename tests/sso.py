@@ -123,7 +123,7 @@ class Provider:
         return {'OAUTH2_AUTHORIZATION_URL':self.issuer+'/authorize',
                 'OAUTH2_TOKEN_URL':self.issuer+'/token',
                 'OAUTH2_USERINFO_URL':self.issuer+'/userinfo',
-                'OAUTH2_REDIRECT_URI':origin+'/auth/callback', 'OAUTH2_SCOPES':'email profile'}
+                'OAUTH2_REDIRECT_URI':origin+'/auth/callback', 'OAUTH2_SCOPES':'email profile offline_access'}
 
     def authorize(self, url):
         params = parse_qs(urlsplit(url).query)
@@ -192,10 +192,15 @@ class SSOTest(unittest.TestCase):
         self.assertTrue(all(b'server-only-access-token' not in record.read_bytes()
                             for record in Path(self.temp.name, 'sessions').iterdir() if record.name != 'tokens.sqlite3'))
         params = self.provider.authorizations[-1]
-        self.assertEqual(params['scope'], ['email profile'])
+        self.assertEqual(params['scope'], ['email profile offline_access'])
         self.assertNotIn('nonce', params)
         self.assertEqual(self.provider.jwks_requests, 0)
         self.assertEqual(self.provider.discovery_requests, 0)
+
+    def test_missing_requested_refresh_token_rejects_login(self):
+        self.provider.extra_token = {'refresh_token':None}
+        self.assertIn('error=login_failed', self.login().url)
+        self.assertEqual(self.user().status_code, 401)
 
     def test_short_access_lifetime_refreshes_only_through_vault(self):
         self.provider.expires_in = 10
@@ -273,7 +278,7 @@ class SSOTest(unittest.TestCase):
     def test_oauth_scopes_and_missing_optional_fields(self):
         self.provider.profile = {'sub':'usr_test'}
         start = self.client.get(self.web.origin+'/auth/login', allow_redirects=False)
-        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['email profile'])
+        self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['email profile offline_access'])
         self.client.get(start.headers['Location'])
         self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
 
