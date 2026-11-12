@@ -2,42 +2,51 @@
 import math
 import secrets
 import time
+from urllib.parse import urlsplit
 
 from authlib.integrations.flask_client import OAuth
 from flask import jsonify, redirect, request, session
 
 
 def configure_auth(app):
-    issuer = app.config['SSO_ISSUER'].rstrip('/')
-    scopes = app.config.get('OAUTH_SCOPES', 'email profile').split()
+    for key in ('OAUTH2_AUTHORIZATION_URL', 'OAUTH2_TOKEN_URL', 'OAUTH2_USERINFO_URL', 'OAUTH2_REDIRECT_URI'):
+        uri = urlsplit(app.config[key])
+        local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
+        if uri.scheme not in (('https', 'http') if local else ('https',)) or not uri.netloc or uri.username or uri.password or uri.fragment:
+            raise ValueError(f'{key} must be an explicit HTTPS URL; loopback HTTP requires the local flag')
+    if app.config['OAUTH2_REDIRECT_URI'] != app.config['APP_ORIGIN']+'/auth/callback':
+        raise ValueError('OAUTH2_REDIRECT_URI must match APP_ORIGIN and the /auth/callback route')
+    scopes = app.config['OAUTH2_SCOPES'].split()
     if not scopes or 'openid' in scopes:
-        raise ValueError('OAuth 2.0 branch requires scopes without openid')
+        raise ValueError('Set OAUTH2_SCOPES explicitly, without openid')
     client = OAuth(app, cache=app.config['SESSION_CACHELIB']).register('oauth2',
         client_id=app.config['SSO_CLIENT_ID'], client_secret=app.config['SSO_CLIENT_SECRET'],
-        server_metadata_url=issuer+'/.well-known/openid-configuration',
+        authorize_url=app.config['OAUTH2_AUTHORIZATION_URL'],
+        access_token_url=app.config['OAUTH2_TOKEN_URL'],
         client_kwargs={'scope':' '.join(scopes), 'code_challenge_method':'S256',
                        'token_endpoint_auth_method':'client_secret_basic', 'default_timeout':8})
     client.framework.expires_in = 300
 
     @app.get('/auth/login')
     def oauth_login():
-        metadata = client.load_server_metadata()
-        if metadata.get('issuer') != issuer or any(not metadata.get(key, '').startswith(issuer+'/')
-                for key in ('authorization_endpoint', 'token_endpoint', 'userinfo_endpoint')):
-            raise ValueError('Invalid authorization server metadata')
         session.clear()
-        return client.authorize_redirect(app.config['APP_ORIGIN']+'/auth/callback')
+        return client.authorize_redirect(app.config['OAUTH2_REDIRECT_URI'])
 
     @app.get('/auth/callback')
     def oauth_callback():
-        if request.args.get('iss', issuer) != issuer or any(len(request.args.getlist(key)) != 1 for key in request.args):
+        if any(len(request.args.getlist(key)) != 1 for key in request.args):
             raise ValueError('Invalid callback parameters')
         token = client.authorize_access_token(allow_redirects=False)
         # 純 OAuth 2.0；不以 ID token／nonce／JWT 當登入依據。
         expires = token.get('expires_at', 0)
         if 'id_token' in token or not isinstance(expires, (int, float)) or not math.isfinite(expires) or expires <= time.time():
             raise ValueError('Invalid OAuth token response')
-        user = client.userinfo(token=token, allow_redirects=False)
+        response = client.get(app.config['OAUTH2_USERINFO_URL'], token=token, allow_redirects=False, timeout=8)
+        if response.status_code != 200:
+            raise ValueError('OAuth2 user API did not return 200')
+        user = response.json()
+        if not isinstance(user, dict):
+            raise ValueError('OAuth2 user API must return an object')
         if not isinstance(user.get('sub'), str) or not user['sub']:
             raise ValueError('Missing stable user identity')
         session.clear()

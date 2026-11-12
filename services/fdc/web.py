@@ -22,14 +22,13 @@ ROOT = Path(__file__).resolve().parents[2]
 def create_app(monitor=None, config=None):
     app = Flask(__name__, static_folder=None)
     app.config.update(APP_ORIGIN=os.environ.get('APP_ORIGIN', ''),
-        SSO_ISSUER=os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
-        OAUTH_SCOPES=os.environ.get('OAUTH_SCOPES', 'email profile'),
+        **{key:os.environ.get(key, '') for key in ('OAUTH2_AUTHORIZATION_URL', 'OAUTH2_TOKEN_URL',
+            'OAUTH2_USERINFO_URL', 'OAUTH2_REDIRECT_URI', 'OAUTH2_SCOPES')},
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
     app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
-    issuer = app.config['SSO_ISSUER'].rstrip('/')
-    for value in (issuer, app.config['APP_ORIGIN']):
+    for value in (app.config['APP_ORIGIN'],):
         uri = urlsplit(value)
         local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
         if uri.scheme not in (('https', 'http') if local else ('https',)) or not uri.netloc or uri.path or uri.query or uri.fragment or uri.username or uri.password:

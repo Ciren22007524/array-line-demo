@@ -1,34 +1,32 @@
-# Python OAuth 2.0 測試
+# Python OAuth2 測試
 
-本分支為 [OAuth2 對照版本](oauth2.md)，main 保留 OIDC。
+本分支為 [OAuth2 明確設定版](oauth2.md)，main 保留 OIDC。
 
 ```sh
 poetry install
 poetry run sso
 ```
 
-或 IntelliJ 直接 Run 根目錄 main.py。設定仍自動讀 repo `.env`，本機啟動細節見 [本機開發](local-development.md)。
-畫面標示「OAuth 2.0 登入成功」，顯示固定使用者 ID、Email／姓名；未提供選用資料不阻擋登入。
+也可以 IDE Run main.py。先在 `.env` 填兩組 client 及 OAuth2 的完整授權 URL、token URL、資料 API、callback、scopes。
+完整範例見 [OAuth2 設定](oauth2.md)；沒有任何 discovery 或 endpoint fallback。
 
-## 實際串接
-
-services/fdc/auth.py 使用 Authlib 的四個標準 client 操作：
+`services/fdc/auth.py` 的 OAuth2 client 使用 Authlib：
 
 ```python
 client = OAuth(app, cache=cache).register(
     'oauth2', client_id=client_id, client_secret=client_secret,
-    server_metadata_url=issuer+'/.well-known/openid-configuration',
-    client_kwargs={'scope':'email profile', 'code_challenge_method':'S256',
+    authorize_url=authorization_url,
+    access_token_url=token_url,
+    client_kwargs={'scope':scopes, 'code_challenge_method':'S256',
                    'token_endpoint_auth_method':'client_secret_basic'},
 )
-# 登入
-client.authorize_redirect(origin+'/auth/callback')
-# 回呼
+# 登入：明確的 callback
+client.authorize_redirect(redirect_uri)
+# 回呼：換 access token，再讀明確設定的 API
 access_token = client.authorize_access_token()
-user = client.userinfo(token=access_token)
+response = client.get(userinfo_url, token=access_token, allow_redirects=False)
+user = response.json()
 ```
 
-登入資料來自 auth-service 的 OAuth 使用者資料 API，不驗證 ID token 或 nonce，不下載 JWKS。
-state／PKCE／Basic 由套件處理；本站仍核對 issuer／端點、一次性交易、效期、固定 sub 與 session 安全。
-這不是 OAuth2 對所有服務通用的 UserInfo 規格，端點與欄位依 auth-service 契約。
-完整 scopes、cookie 隔離及部署差異見 [OAuth2 文件](oauth2.md)。
+套件處理 state／PKCE／Basic，本站核對設定、效期與 API 回傳的固定 sub，再建立 session。
+不使用 openid、ID token、nonce、JWKS 或 discovery；OAuth2 資料欄位依 auth-service API 契約。

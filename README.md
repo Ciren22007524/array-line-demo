@@ -1,5 +1,5 @@
 > 共用 `.env`：main 讀 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 讀 OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET。
-> APP_ORIGIN、SSO_ISSUER 與本機開關共用；舊 SSO_CLIENT_ID／SECRET 仍相容。填入新組任一欄位後，必須成對填齊，不會混用舊 secret。
+> APP_ORIGIN 與本機開關共用；SSO_ISSUER 只供 OIDC 使用，OAuth2 必須另外明確填寫五個端點／範圍設定；舊 SSO_CLIENT_ID／SECRET 仍相容。填入新組任一欄位後，必須成對填齊，不會混用舊 secret。
 
 # array-line-demo
 
