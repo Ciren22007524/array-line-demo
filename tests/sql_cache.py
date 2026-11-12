@@ -58,6 +58,18 @@ class SqlCacheTest(unittest.TestCase):
             self.assertNotIn('error=', callback.url)
             for app in (first, second):
                 self.assertEqual(client.get(app.origin+'/api/me').json()['user']['sub'], 'usr_test')
+            backend = second.app.test_client()
+            for name, value in client.cookies.get_dict().items():
+                backend.set_cookie(name, value)
+            with backend.session_transaction() as saved:
+                key = saved['tokenGrant']
+            manager = second.app.extensions['token_lifecycle']
+            token = manager.store.get(key)
+            token['expires_at'] = time.time()+1
+            manager.store.set(key, token, 300)
+            self.assertEqual(client.get(second.origin+'/api/me').status_code, 200)
+            self.assertEqual(client.get(first.origin+'/api/me').status_code, 200)
+            self.assertEqual(provider.refresh_count, 1)
             identity = client.get(second.origin+'/api/auth/session').json()
             sid = client.cookies.get('array_dev_session')
             result = client.post(second.origin+'/auth/logout', json={}, headers={
