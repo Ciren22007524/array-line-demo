@@ -11,8 +11,8 @@
 | --- | --- |
 | `APP_ORIGIN` | 完整主程式的外部 HTTPS origin，不加路徑 |
 | `SSO_ISSUER` | 預設 `https://auth.cirenjhong.com` |
-| `SSO_CLIENT_ID` | 已註冊後端 client ID |
-| `SSO_CLIENT_SECRET` | 同一 client 的 secret，僅由後端使用 |
+| `OIDC_CLIENT_ID` | 已註冊後端 client ID |
+| `OIDC_CLIENT_SECRET` | 同一 client 的 secret，僅由後端使用 |
 | `MES_SERVICE_TOKEN` | 完整主程式才需要，至少 32 字元，Python／Java 共用 |
 
 固定只請求 `openid`，不使用 `SSO_SCOPES`。Email／姓名直接採用 UserInfo 回應，缺少不影響登入。
