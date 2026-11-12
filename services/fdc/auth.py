@@ -7,23 +7,32 @@ import time
 from flask_oidc import OpenIDConnect
 from flask_oidc.signals import after_authorize, before_authorize, before_login_redirect
 from flask import jsonify, redirect, request, session
+from token_lifecycle import TokenLifecycle
+
+
+class SessionOIDC(OpenIDConnect):
+    def check_token_expiry(self):
+        # web.protect 已由共享 token vault 處理，避免套件從舊 session 再換一次。
+        return None
 
 
 def configure_auth(app):
-    """套件代管登入路由；只請求 openid，沿用既有 callback URL。"""
+    """套件代管登入路由；請求 openid 與 offline_access，沿用既有 callback URL。"""
     issuer = app.config['SSO_ISSUER'].rstrip('/')
     app.config.update(
         OIDC_CLIENT_SECRETS={'web': {'issuer': issuer, 'client_id': app.config['SSO_CLIENT_ID'],
                                     'client_secret': app.config['SSO_CLIENT_SECRET']}},
-        OIDC_SCOPES='openid', OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
+        OIDC_SCOPES='openid offline_access', OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
         OIDC_OVERWRITE_REDIRECT_URI=app.config['APP_ORIGIN'] + '/auth/callback')
     # 套件的 INFO refresh 訊息會含 token，正式日誌不啟用它。
     logging.getLogger('flask_oidc').setLevel(logging.WARNING)
-    oidc = OpenIDConnect(app, prefix='/auth')
+    oidc = SessionOIDC(app, prefix='/auth')
     client = oidc.oauth.oidc
     client.client_kwargs.update(code_challenge_method='S256', default_timeout=8, leeway=0)
     client.framework.cache = app.config['SESSION_CACHELIB']
     client.framework.expires_in = 300
+    client.authorize_params = {'prompt':'consent'}
+    lifecycle = TokenLifecycle(app, client, oidc=True)
     app.extensions['array_oidc'] = oidc
 
     def prepare_login(sender, **kwargs):
@@ -32,7 +41,7 @@ def configure_auth(app):
                 for key in ('authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint')):
             raise ValueError('Invalid OIDC provider metadata')
         next_url = session.get('next', '/')
-        session.clear()
+        lifecycle.clear()
         session['next'] = next_url
 
     def validate_callback(sender, **kwargs):
@@ -47,7 +56,8 @@ def configure_auth(app):
         session.update(oidc_auth_token=token, oidc_auth_profile=user,
             user={key: user.get(key, '') if isinstance(user.get(key, ''), str) else ''
                   for key in ('sub', 'email', 'name')}, csrfToken=secrets.token_urlsafe(32),
-            expiresAt=min(claims['exp'], token['expires_at'], time.time() + 3600))
+            expiresAt=time.time() + 3600)
+        lifecycle.save(token)
         session.permanent = True
         app.session_interface.regenerate(session)
 
@@ -61,5 +71,5 @@ def configure_auth(app):
 
     @app.post('/auth/logout')
     def logout():
-        session.clear()
+        lifecycle.clear()
         return jsonify(ok=True) if request.is_json else redirect('/')

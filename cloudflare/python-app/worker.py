@@ -10,7 +10,7 @@ def execute(sql, params):
     from flask import request
     from pyodide.ffi import run_sync
     statement = request.environ['workers.env'].SESSION_DB.prepare(sql).bind(*params)
-    if sql.startswith('SELECT'):
+    if sql.startswith('SELECT') or ' RETURNING ' in sql:
         row = run_sync(statement.first())
         if not row:
             return None
