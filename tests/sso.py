@@ -331,6 +331,14 @@ class SSOTest(unittest.TestCase):
                     'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':self.provider.client_secret,
                     'ALLOW_INSECURE_LOCAL':True, 'SESSION_DIRECTORY':self.temp.name+'/invalid-scopes'})
 
+    def test_missing_issuer_does_not_fall_back_to_production(self):
+        with patch.dict(os.environ):
+            os.environ.pop('SSO_ISSUER', None)
+            with self.assertRaises(ValueError):
+                create_app(config={'APP_ORIGIN':self.web.origin, 'SSO_CLIENT_ID':'array',
+                    'SSO_CLIENT_SECRET':self.provider.client_secret, 'ALLOW_INSECURE_LOCAL':True,
+                    'SESSION_DIRECTORY':self.temp.name+'/missing-issuer'})
+
     def test_production_cookie_and_required_configuration(self):
         config = {'APP_ORIGIN':'https://array.example.test', 'SSO_ISSUER':'https://auth.example.test',
                   'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':'test-secret',
