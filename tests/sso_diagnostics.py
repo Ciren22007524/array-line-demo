@@ -62,15 +62,25 @@ class DiagnosticsTest(unittest.TestCase):
             with self.assertLogs('array.sso', level='INFO') as captured:
                 response = client.get(web.origin+'/auth/login', timeout=10)
                 self.assertEqual(response.url, web.origin+'/')
+                start = client.get(web.origin+'/auth/login', allow_redirects=False)
+                params = provider.authorize(start.headers['Location'])
+                with requests.Session() as anonymous:
+                    anonymous.trust_env = False
+                    failed = anonymous.get(web.origin+'/auth/callback', params=params)
+                    self.assertIn('error=login_failed', failed.url)
                 provider.down = True
                 web.app.extensions['array_oidc'].oauth.oidc.server_metadata.clear()
                 self.assertEqual(client.get(web.origin+'/auth/login').status_code, 503)
             log = '\n'.join(captured.output)
             for event in ('auth.request', 'oidc.discovery.start', 'oidc.discovery.result',
-                          'oidc.authorize', 'oidc.login.success', 'auth.failure', 'auth.response'):
+                          'oidc.authorize', 'oidc.callback.state', 'oidc.login.success', 'auth.failure', 'auth.response'):
                 self.assertIn(event, log)
             self.assertIn(provider.issuer+'/authorize', log)
             self.assertIn('"upstream_status": 503', log)
+            self.assertIn('"session_state_present": false', log)
+            self.assertIn('"cached_state_present": true', log)
+            self.assertNotIn(params['state'], log)
+            self.assertNotIn(params['code'], log)
             for private in (provider.client_secret, 'server-only-access-token', provider.profile['email'],
                             provider.authorizations[0]['state'][0], provider.authorizations[0]['nonce'][0],
                             provider.authorizations[0]['code_challenge'][0], *provider.refresh_tokens):

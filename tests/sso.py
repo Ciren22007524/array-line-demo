@@ -317,14 +317,14 @@ class SSOTest(unittest.TestCase):
                     'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':self.provider.client_secret,
                     'ALLOW_INSECURE_LOCAL':True, 'SESSION_DIRECTORY':self.temp.name+'/scope-sessions'})
                 client = app.test_client()
-                start = client.get('/auth/login')
+                start = client.get('/auth/login', base_url=self.web.origin)
                 params = parse_qs(urlsplit(start.headers['Location']).query)
                 self.assertEqual(params['scope'], [expected])
                 self.assertNotIn('prompt', params)
                 callback = self.provider.authorize(start.headers['Location'])
-                result = client.get('/auth/callback', query_string=callback)
+                result = client.get('/auth/callback', query_string=callback, base_url=self.web.origin)
                 self.assertNotIn('error=', result.headers['Location'])
-                self.assertEqual(client.get('/api/me').status_code, 200)
+                self.assertEqual(client.get('/api/me', base_url=self.web.origin).status_code, 200)
         for configured in ('', 'email profile', 'offline_access'):
             with self.subTest(scopes=configured), patch.dict(os.environ, OIDC_SCOPES=configured), self.assertRaises(ValueError):
                 create_app(config={'APP_ORIGIN':self.web.origin, 'SSO_ISSUER':self.provider.issuer,
@@ -338,6 +338,25 @@ class SSOTest(unittest.TestCase):
                 create_app(config={'APP_ORIGIN':self.web.origin, 'SSO_CLIENT_ID':'array',
                     'SSO_CLIENT_SECRET':self.provider.client_secret, 'ALLOW_INSECURE_LOCAL':True,
                     'SESSION_DIRECTORY':self.temp.name+'/missing-issuer'})
+
+    def test_hostname_alias_is_canonicalized_before_login_state(self):
+        client = self.web.app.test_client()
+        alias = self.web.origin.replace('127.0.0.1', 'localhost')
+        with self.assertLogs('array.sso', level='INFO') as captured:
+            first = client.get('/auth/login', base_url=alias)
+            self.assertEqual(first.status_code, 302)
+            self.assertEqual(first.headers['Location'], self.web.origin+'/auth/login')
+            self.assertNotIn('Set-Cookie', first.headers)
+            self.assertEqual(len(self.provider.codes), 0)
+            start = client.get('/auth/login', base_url=self.web.origin)
+            params = self.provider.authorize(start.headers['Location'])
+            callback = client.get('/auth/callback', query_string=params, base_url=self.web.origin)
+            self.assertNotIn('error=', callback.headers['Location'])
+            self.assertEqual(client.get('/api/me', base_url=self.web.origin).status_code, 200)
+        self.assertIn('auth.canonical_redirect', '\n'.join(captured.output))
+        self.assertIn('"session_state_present": true', '\n'.join(captured.output))
+        self.assertIn('"cached_state_present": true', '\n'.join(captured.output))
+        self.assertNotIn(params['state'], '\n'.join(captured.output))
 
     def test_production_cookie_and_required_configuration(self):
         config = {'APP_ORIGIN':'https://array.example.test', 'SSO_ISSUER':'https://auth.example.test',

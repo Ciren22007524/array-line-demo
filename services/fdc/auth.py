@@ -55,6 +55,13 @@ def configure_auth(app):
         session['next'] = next_url
 
     def validate_callback(sender, **kwargs):
+        state = request.args.get('state')
+        key = f'_state_oidc_{state}' if state else ''
+        event('oidc.callback.state', request_id=getattr(g, 'sso_request_id', None),
+              origin=safe_url(request.host_url), expected_origin=safe_url(app.config['APP_ORIGIN']),
+              session_cookie_present=app.config['SESSION_COOKIE_NAME'] in request.cookies,
+              state_received=bool(state), session_state_present=bool(state and key in session),
+              cached_state_present=bool(state and sender.framework.cache.get(key)))
         if request.args.get('iss', issuer) != issuer or any(len(request.args.getlist(key)) != 1 for key in request.args):
             raise ValueError('Invalid callback parameters')
 
