@@ -129,5 +129,3 @@ class TokenLifecycle:
                 return
             finally:
                 self.store.execute('DELETE FROM auth_cache WHERE key=? AND value=?', (lease, owner))
-        if self.oidc and session.get('oidc_auth_token') != token:
-            session['oidc_auth_token'] = token

@@ -3,7 +3,7 @@
 
 # array-line-demo
 
-**同一份 Flask／Flask-OIDC 支援主機與 Cloudflare Python Workers。**
+**同一份 Flask／Authlib OIDC 支援主機與 Cloudflare Python Workers。**
 
 - [純 Cloudflare 的 Python SSO 測試](docs/python-workers.md)：不需本機常駐或 Tunnel，D1 保存 session。
 - [IntelliJ／Poetry 本機啟動](docs/local-development.md)：設定一次 `.env`，以 `poetry run sso` 啟動。
@@ -85,7 +85,7 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | 已實作健康檢查、批次、片號、過站、hold／release 與履歷。 |
-| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Flask-OIDC／requests）。 |
+| `services/fdc` | 展示 FDC、sensor 逾時與量測超限、MES hold／人工 release、監控 HTTP 服務（Python 3.11+、Flask／Authlib／requests）。 |
 | `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
 | `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
 | `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |

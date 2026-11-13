@@ -147,7 +147,7 @@ class Provider:
 
 
 class WebFixture:
-    """隔離的 Flask-OIDC HTTP 服務，可由其他整合測試重用。"""
+    """隔離的 Authlib OIDC HTTP 服務，可由其他整合測試重用。"""
     def __init__(self, directory, provider, monitor=None, cache=None):
         import logging
         logging.getLogger('werkzeug').disabled = True
@@ -158,7 +158,6 @@ class WebFixture:
         self.server = make_server('127.0.0.1', 0, self.app, threaded=True)
         self.origin = f'http://127.0.0.1:{self.server.server_port}'
         self.app.config['APP_ORIGIN'] = self.origin
-        self.app.config['OIDC_OVERWRITE_REDIRECT_URI'] = self.origin + '/auth/callback'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
@@ -197,24 +196,18 @@ class SSOTest(unittest.TestCase):
         cookie = self.client.cookies.get('array_dev_session')
         self.assertNotIn('usr_test', cookie)
         self.assertNotIn('server-only-access-token', cookie)
-        # Flask-OIDC 的 token 保存在私有的伺服器 session，Cookie 只有 SID。
-        self.assertTrue(any(b'server-only-access-token' in record.read_bytes()
-                            for record in Path(self.temp.name, 'sessions').iterdir() if record.name != 'tokens.sqlite3'))
+        # token 只在後端 token vault，不放進 Cookie 或 session 資料。
+        records = list(Path(self.temp.name, 'sessions').iterdir())
+        self.assertFalse(any(b'server-only-access-token' in record.read_bytes()
+                             for record in records if record.name != 'tokens.sqlite3'))
+        self.assertIn(b'server-only-access-token', Path(self.temp.name, 'sessions', 'tokens.sqlite3').read_bytes())
 
-    def test_package_routes_and_require_login_decorator(self):
-        from flask import g, jsonify
-        oidc = self.web.app.extensions['array_oidc']
-
-        @self.web.app.get('/private')
-        @oidc.require_login
-        def private():
-            return jsonify(sub=g.oidc_user.unique_id)
-
-        self.assertEqual(self.web.app.view_functions['oidc_auth.login'].__module__, 'flask_oidc.views')
-        response = self.client.get(self.web.origin+'/private', timeout=10)
-        self.assertEqual(response.url, self.web.origin+'/private')
-        self.assertEqual(response.json(), {'sub':'usr_test'})
-        # 原生 GET logout 不開放；本站只接受具 Origin／CSRF 的 POST。
+    def test_auth_routes_and_get_logout_rejected(self):
+        self.assertEqual(self.web.app.view_functions['oidc_login'].__module__, 'auth')
+        self.assertEqual(self.web.app.view_functions['oidc_callback'].__module__, 'auth')
+        self.assertNotIn('oidc_auth.authorize', self.web.app.view_functions)
+        self.login()
+        # GET logout 不開放；本站只接受具 Origin／CSRF 的 POST。
         self.assertEqual(self.client.get(self.web.origin+'/auth/logout').status_code, 405)
         self.assertEqual(self.user().status_code, 200)
 
@@ -370,9 +363,9 @@ class SSOTest(unittest.TestCase):
         client = app.test_client()
         with client.session_transaction() as saved:
             saved.update(user={'sub':'usr_test'}, csrfToken='test', expiresAt=time.time()+300)
-            saved['oidc_auth_token'] = {'access_token':'backend-only', 'token_type':'Bearer', 'expires_at':time.time()+900}
             saved['tokenGrant'] = app.extensions['token_lifecycle'].prefix+'test'
-            app.extensions['token_lifecycle'].store.set(saved['tokenGrant'], saved['oidc_auth_token'], 300)
+            app.extensions['token_lifecycle'].store.set(saved['tokenGrant'],
+                {'access_token':'backend-only', 'token_type':'Bearer', 'expires_at':time.time()+900}, 300)
         result = client.get('/api/me')
         self.assertEqual(result.status_code, 200)
         cookie = client.get_cookie('__Host-array_session')
