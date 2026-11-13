@@ -422,3 +422,7 @@ main 僅同步兩份共享 env 範例與說明，OIDC 執行程式、discovery �
 登入資料不在換新時同步；OIDC 新 ID token 仍驗證，不使用它更新個資。
 原生 SQLite 與 Python Workers D1 共用流程；既有 JavaScript Worker 未變更。
 client 必須開放 offline_access 並重新同意，詳見 [設定與行為](python-sso-test.md#refresh-token)。
+
+## OIDC scope 設定（2026-11-13）
+
+main 從 OIDC_SCOPES 讀取 scope，僅 openid 必要；offline_access、email、profile 選用。支援空白／逗號分隔，未設定維持 openid offline_access。原生 .env、Docker 與 Python Workers 均支援；未申請 offline_access 不要求 refresh token 或 prompt=consent。OAuth2 分支未修改。
