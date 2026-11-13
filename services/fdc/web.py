@@ -10,11 +10,12 @@ from urllib.parse import urlsplit
 from cachelib import FileSystemCache
 from flask_session import Session
 
-from flask import Flask, Response, jsonify, redirect, request, send_file, session
+from flask import Flask, Response, g, jsonify, redirect, request, send_file, session
 from werkzeug.exceptions import HTTPException
 from auth import configure_auth
 from client_settings import client_config
 from pages import page
+from diagnostics import event, failure, safe_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,6 +29,11 @@ def create_app(monitor=None, config=None):
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
     app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
+    event('startup.config', mode='oidc', issuer=safe_url(app.config['SSO_ISSUER']),
+          app_origin=safe_url(app.config['APP_ORIGIN']), callback=safe_url(app.config['APP_ORIGIN']+'/auth/callback'),
+          client_id=app.config['SSO_CLIENT_ID'], client_secret_configured=bool(app.config['SSO_CLIENT_SECRET']),
+          scopes=app.config['OIDC_SCOPES'], allow_insecure_local=app.config['ALLOW_INSECURE_LOCAL'],
+          client_pair='OIDC' if os.environ.get('OIDC_CLIENT_ID') or os.environ.get('OIDC_CLIENT_SECRET') else 'SSO/config')
     issuer = app.config['SSO_ISSUER'].rstrip('/')
     for value in (issuer, app.config['APP_ORIGIN']):
         uri = urlsplit(value)
@@ -51,6 +57,9 @@ def create_app(monitor=None, config=None):
 
     @app.before_request
     def protect():
+        if request.path.startswith('/auth/'):
+            g.sso_request_id = secrets.token_hex(6)
+            event('auth.request', request_id=g.sso_request_id, method=request.method, path=request.path)
         if request.path == '/auth/logout' and request.method != 'POST':
             return jsonify(error='method_not_allowed'), 405
         if request.path != '/auth/logout':
@@ -72,6 +81,9 @@ def create_app(monitor=None, config=None):
 
     @app.after_request
     def secure(response):
+        if hasattr(g, 'sso_request_id'):
+            event('auth.response', request_id=g.sso_request_id, status=response.status_code,
+                  location=safe_url(response.headers['Location']) if 'Location' in response.headers else None)
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
             'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint in ('oidc_callback', 'oidc_auth.authorize', 'legacy_oidc_callback') else 'same-origin',
             'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
@@ -80,6 +92,7 @@ def create_app(monitor=None, config=None):
     @app.errorhandler(Exception)
     def http_error(error):
         if request.endpoint in ('oidc_auth.login', 'oidc_auth.authorize', 'oidc_callback'):
+            failure(error, request_id=getattr(g, 'sso_request_id', None), endpoint=request.endpoint)
             session.clear()
             return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oidc_auth.login' else redirect('/?error=login_failed')
         if isinstance(error, HTTPException):
