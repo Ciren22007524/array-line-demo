@@ -4,6 +4,7 @@ import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import secrets
 import sys
@@ -28,6 +29,8 @@ class Provider:
         self.key = RSAKey.generate_key(2048, parameters={'kid': 'test-key'})
         self.claims = {}
         self.codes = {}
+        self.authorizations = []
+        self.without_refresh_token = False
         self.refresh_tokens = set()
         self.refresh_count = 0
         self.refresh_error = False
@@ -120,7 +123,7 @@ class Provider:
                 token = jwt.encode({'alg': owner.alg, 'kid': owner.key.as_dict()['kid']}, claims, owner.key)
                 refresh = secrets.token_urlsafe(32)
                 owner.refresh_tokens.add(refresh)
-                self.send_json(200, {'refresh_token':refresh, 'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
+                self.send_json(200, {**({} if owner.without_refresh_token else {'refresh_token':refresh}), 'access_token': 'server-only-access-token', **({} if owner.without_id_token else {'id_token': token}),
                                      'token_type': 'Bearer', 'expires_in': owner.expires_in})
 
             def log_message(self, *_args):
@@ -133,6 +136,7 @@ class Provider:
 
     def authorize(self, url):
         params = parse_qs(urlsplit(url).query)
+        self.authorizations.append(params)
         code = secrets.token_urlsafe(24)
         self.codes[code] = params
         return {'code': code, 'state': params['state'][0]}
@@ -296,6 +300,36 @@ class SSOTest(unittest.TestCase):
         self.assertEqual(parse_qs(urlsplit(start.headers['Location']).query)['scope'], ['openid offline_access'])
         self.client.get(start.headers['Location'])
         self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
+
+    def test_requested_offline_scope_requires_refresh_token(self):
+        self.provider.without_refresh_token = True
+        self.assertIn('error=login_failed', self.login().url)
+        self.assertEqual(self.provider.authorizations[-1]['prompt'], ['consent'])
+        self.assertEqual(self.user().status_code, 401)
+
+    def test_scopes_from_environment_and_optional_refresh(self):
+        self.provider.without_refresh_token = True
+        for configured, expected in [('openid', 'openid'),
+                ('openid,email,profile', 'openid email profile'),
+                ('openid email,profile openid', 'openid email profile')]:
+            with self.subTest(scopes=configured), patch.dict(os.environ, OIDC_SCOPES=configured):
+                app = create_app(config={'APP_ORIGIN':self.web.origin, 'SSO_ISSUER':self.provider.issuer,
+                    'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':self.provider.client_secret,
+                    'ALLOW_INSECURE_LOCAL':True, 'SESSION_DIRECTORY':self.temp.name+'/scope-sessions'})
+                client = app.test_client()
+                start = client.get('/auth/login')
+                params = parse_qs(urlsplit(start.headers['Location']).query)
+                self.assertEqual(params['scope'], [expected])
+                self.assertNotIn('prompt', params)
+                callback = self.provider.authorize(start.headers['Location'])
+                result = client.get('/auth/callback', query_string=callback)
+                self.assertNotIn('error=', result.headers['Location'])
+                self.assertEqual(client.get('/api/me').status_code, 200)
+        for configured in ('', 'email profile', 'offline_access'):
+            with self.subTest(scopes=configured), patch.dict(os.environ, OIDC_SCOPES=configured), self.assertRaises(ValueError):
+                create_app(config={'APP_ORIGIN':self.web.origin, 'SSO_ISSUER':self.provider.issuer,
+                    'SSO_CLIENT_ID':'array', 'SSO_CLIENT_SECRET':self.provider.client_secret,
+                    'ALLOW_INSECURE_LOCAL':True, 'SESSION_DIRECTORY':self.temp.name+'/invalid-scopes'})
 
     def test_production_cookie_and_required_configuration(self):
         config = {'APP_ORIGIN':'https://array.example.test', 'SSO_ISSUER':'https://auth.example.test',
