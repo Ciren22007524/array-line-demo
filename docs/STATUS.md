@@ -451,3 +451,10 @@ client 必須開放 offline_access 並重新同意，詳見 [設定與行為](py
 ## auth-service 本機設定（2026-11-13）
 
 OAuth2 授權／換碼／UserInfo／callback 均已從環境設定讀取，沒有程式內正式主機 fallback；本機 .env 範例改為 localhost:3000。
+
+## oauth2 對齊 main 的 Authlib 結構（2026-11-13）
+
+main 改用 Authlib 後，兩分支 `auth.py` 結構與依賴一致。本輪移植 main 的登入入口修正：
+`/auth/login` 先導回 APP_ORIGIN，避免 localhost／127.0.0.1 別名在 callback 遺失 state cookie，並新增對應測試。
+`token_lifecycle.py` 移除 Flask-OIDC 時代的 session 同步，與 main 完全相同。
+共用 env 範例與 main 一致；修正文件中 main scopes、refresh 與 scopes 範例的過時描述。診斷日誌仍只在 main。

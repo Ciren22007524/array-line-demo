@@ -29,7 +29,7 @@ def native_store(directory):
 class TokenLifecycle:
     def __init__(self, app, client, oidc=False, refresh_required=False):
         self.client, self.oidc = client, oidc
-        self.refresh_required = oidc or refresh_required
+        self.refresh_required = refresh_required
         cache = app.config['SESSION_CACHELIB']
         self.store = cache if isinstance(cache, SqlCache) else native_store(app.config['SESSION_DIRECTORY'])
         self.prefix = app.config.get('SESSION_KEY_PREFIX', 'session:') + 'grant:'
@@ -129,5 +129,3 @@ class TokenLifecycle:
                 return
             finally:
                 self.store.execute('DELETE FROM auth_cache WHERE key=? AND value=?', (lease, owner))
-        if self.oidc and session.get('oidc_auth_token') != token:
-            session['oidc_auth_token'] = token
