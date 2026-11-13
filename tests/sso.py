@@ -282,6 +282,20 @@ class SSOTest(unittest.TestCase):
         self.client.get(start.headers['Location'])
         self.assertEqual(self.user().json()['user'], {'sub':'usr_test','email':'','name':''})
 
+    def test_hostname_alias_is_canonicalized_before_login_state(self):
+        client = self.web.app.test_client()
+        alias = self.web.origin.replace('127.0.0.1', 'localhost')
+        first = client.get('/auth/login', base_url=alias)
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(first.headers['Location'], self.web.origin+'/auth/login')
+        self.assertNotIn('Set-Cookie', first.headers)
+        self.assertEqual(len(self.provider.codes), 0)
+        start = client.get('/auth/login', base_url=self.web.origin)
+        params = self.provider.authorize(start.headers['Location'])
+        callback = client.get('/auth/callback', query_string=params, base_url=self.web.origin)
+        self.assertNotIn('error=', callback.headers['Location'])
+        self.assertEqual(client.get('/api/me', base_url=self.web.origin).status_code, 200)
+
     def test_production_cookie_and_required_configuration(self):
         config = {'APP_ORIGIN':'https://array.example.test',
                   **self.provider.settings('https://array.example.test'),
