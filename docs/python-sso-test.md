@@ -106,3 +106,18 @@ Token 只保存在後端：原生環境使用 session 目錄下的私有 SQLite�
 UserInfo 等端點由設定的 issuer discovery 取得，程式不備援到正式 auth 網域；issuer 缺漏直接拒絕啟動。
 callback 仍由 APP_ORIGIN 組合為 `/auth/callback`。`.env.example`／Wrangler 的正式網址只是可編輯的部署設定。
 Docker 內 localhost 指容器本身，連主機的 auth-service 須另設容器可連線的網址，不能直接套用原生本機設定。
+
+
+## 登入診斷 log
+
+啟動的 terminal 預設顯示 `array.sso` 日誌：
+
+- `startup.runtime`：git revision（無 git 時為 unavailable）、PID、Python、程式實際位置、工作目錄、.env 絕對路徑與是否存在。
+- `startup.sources`：每個設定來自 terminal 環境、env_file 或 default，以及被環境變數蓋過的檔案欄位。
+- `startup.config`：實際 issuer、client ID、scopes、本站 origin／callback，以及 secret 是否已設定（不顯示值）。
+- `oidc.discovery.result`／`oidc.authorize`：實際探索結果與授權使用的公開設定。
+- `auth.request`／`auth.response`／`auth.failure`：同一 request_id 的路由、狀態、錯誤類型與上游 HTTP 狀態；不印完整 URL query 或例外內容。
+
+若改 .env 後仍使用舊值，先比對 code_root／revision 是否為最新專案，再看 sources 是否被 environment 覆蓋。
+若啟動 PID 與預期不同，或服務啟動因 8083 已被占用失敗，確認實際占用該埠的舊程序。
+重新從本站 `/auth/login` 開始，不使用舊的授權網址。提供以上日誌即可排查，不需貼 secret、token、code 或完整授權 URL。
