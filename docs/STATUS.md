@@ -438,3 +438,13 @@ main 新增預設可見的啟動設定來源、程式路徑／revision／PID、d
 ## OIDC 入口 origin 一致性（2026-11-13）
 
 main 重現 localhost 登入／127.0.0.1 callback 遺失 cookie 的 state 錯誤，改為建立登入交易前先導向 APP_ORIGIN，並增加 callback cookie／session state／cache state 存在性日誌。保留 CSRF／state 檢查，不記錄憑證或交易值。
+
+## main 改為直接使用 Authlib（2026-11-13）
+
+移除 Flask-OIDC，`auth.py` 直接以 Authlib Flask client 註冊 OIDC provider，自寫 `/auth/login`、`/auth/callback`。
+不再需要覆寫 `check_token_expiry`、連接 signals、借用套件回呼 view 或調低套件日誌；oauth2 分支採相同結構，
+兩邊依賴與 lock 一致，差異只剩 provider 設定與身分來源。
+discovery 同源檢查、`iss`、UserInfo sub、PKCE S256／Basic、state 診斷、APP_ORIGIN 導向與 refresh 行為不變。
+token 不再放入 session（原為套件需要的 `oidc_auth_token`／`oidc_auth_profile`），只存在後端 token vault。
+不再提供套件附帶的 `/auth/authorize` 與 `/oidc_callback` 路由；已註冊的 `/auth/callback` 不變。
+驗證：Python 單元／整合、Poetry 短指令、真實 Java MES 回歸通過；Workers runtime 本輪因網路限制未執行。
