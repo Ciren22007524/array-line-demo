@@ -434,3 +434,7 @@ main 移除 Python／Compose 的正式 issuer fallback；SSO_ISSUER 必須由設
 ## OIDC 診斷（2026-11-13）
 
 main 新增預設可見的啟動設定來源、程式路徑／revision／PID、discovery、授權與錯誤診斷；只記錄允許的公開欄位與錯誤類型，不印 secret／token／授權碼／完整查詢字串。SSO 與 monitor、Poetry／IDE／Python Workers 共用日誌。
+
+## OIDC 入口 origin 一致性（2026-11-13）
+
+main 重現 localhost 登入／127.0.0.1 callback 遺失 cookie 的 state 錯誤，改為建立登入交易前先導向 APP_ORIGIN，並增加 callback cookie／session state／cache state 存在性日誌。保留 CSRF／state 檢查，不記錄憑證或交易值。

@@ -59,7 +59,11 @@ def create_app(monitor=None, config=None):
     def protect():
         if request.path.startswith('/auth/'):
             g.sso_request_id = secrets.token_hex(6)
-            event('auth.request', request_id=g.sso_request_id, method=request.method, path=request.path)
+            event('auth.request', request_id=g.sso_request_id, method=request.method, path=request.path,
+                  origin=safe_url(request.host_url), session_cookie_present=app.config['SESSION_COOKIE_NAME'] in request.cookies)
+        if request.path == '/auth/login' and request.method == 'GET' and request.host_url.rstrip('/') != app.config['APP_ORIGIN']:
+            event('auth.canonical_redirect', request_id=g.sso_request_id, origin=safe_url(app.config['APP_ORIGIN']))
+            return redirect(app.config['APP_ORIGIN'] + request.full_path.rstrip('?'))
         if request.path == '/auth/logout' and request.method != 'POST':
             return jsonify(error='method_not_allowed'), 405
         if request.path != '/auth/logout':
