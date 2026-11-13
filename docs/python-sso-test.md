@@ -55,3 +55,19 @@ Token 只保存在後端：原生環境使用 session 目錄下的私有 SQLite�
 沒有新 ID token 也可接受。OAuth2 不接收 ID token。
 
 驗證：`poetry run python tests/refresh_token.py`。CI 另驗證真實 Workers 的 D1 持久化與換新。
+
+
+本機 auth-service 使用 localhost:3000 時，在根目錄 `.env` 設定：
+
+```dotenv
+APP_ORIGIN=http://127.0.0.1:8083
+SSO_ALLOW_INSECURE_LOCAL=1
+OAUTH2_AUTHORIZATION_URL=http://localhost:3000/oidc/auth
+OAUTH2_TOKEN_URL=http://localhost:3000/oidc/token
+OAUTH2_USERINFO_URL=http://localhost:3000/oidc/userinfo
+OAUTH2_REDIRECT_URI=http://127.0.0.1:8083/auth/callback
+```
+
+以上端點都從設定讀取，程式不備援到正式 auth 網域。根目錄的 `.env.local.example` 已提供本機值；
+`.env.example` 與 Wrangler 的正式網址只是可編輯的部署設定。修改 `.env` 後重啟並重新登入。
+Docker 內 localhost 指容器本身；連主機上的 auth-service 須設容器可連線的網址。
