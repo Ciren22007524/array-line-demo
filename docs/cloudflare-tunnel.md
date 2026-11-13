@@ -3,13 +3,13 @@
 # Cloudflare Demo：本機與主機共用 Python
 
 Cloudflare 提供 `https://array.cirenjhong.com`，Tunnel 把整個網站導到 Flask。
-Flask-OIDC 是唯一登入實作；完整模式另連內部 Java MES。未來移到主機，程式與對外網址不變。
+Flask＋Authlib OIDC 是唯一登入實作；完整模式另連內部 Java MES。未來移到主機，程式與對外網址不變。
 
 ```mermaid
 flowchart LR
     Visitor[訪客] --> CF[Cloudflare HTTPS / WAF]
     CF --> Tunnel[cloudflared Tunnel]
-    Tunnel --> Flask[Python Flask / Flask-OIDC]
+    Tunnel --> Flask[Python Flask / Authlib OIDC]
     Flask --> Auth[auth-service]
     Flask --> MES[Java MES / SQLite]
     Flask --> Data[設備資料 / session volume]

@@ -69,7 +69,7 @@ class DiagnosticsTest(unittest.TestCase):
                     failed = anonymous.get(web.origin+'/auth/callback', params=params)
                     self.assertIn('error=login_failed', failed.url)
                 provider.down = True
-                web.app.extensions['array_oidc'].oauth.oidc.server_metadata.clear()
+                web.app.extensions['authlib.integrations.flask_client'].oidc.server_metadata.clear()
                 self.assertEqual(client.get(web.origin+'/auth/login').status_code, 503)
             log = '\n'.join(captured.output)
             for event in ('auth.request', 'oidc.discovery.start', 'oidc.discovery.result',
