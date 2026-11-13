@@ -430,3 +430,7 @@ main 從 OIDC_SCOPES 讀取 scope，僅 openid 必要；offline_access、email�
 ## auth-service 網址設定（2026-11-13）
 
 main 移除 Python／Compose 的正式 issuer fallback；SSO_ISSUER 必須由設定提供。本機 .env 範例改為 http://localhost:3000，HTTP 僅在明確本機旗標下允許。登入端點仍依 issuer discovery，不寫死主機名稱。
+
+## OIDC 診斷（2026-11-13）
+
+main 新增預設可見的啟動設定來源、程式路徑／revision／PID、discovery、授權與錯誤診斷；只記錄允許的公開欄位與錯誤類型，不印 secret／token／授權碼／完整查詢字串。SSO 與 monitor、Poetry／IDE／Python Workers 共用日誌。
