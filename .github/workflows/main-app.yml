@@ -42,6 +42,7 @@ jobs:
       - name: Validate Tunnel Compose configurations
         env:
           APP_ORIGIN: https://array.example.test
+          SSO_ISSUER: https://auth.example.test
           SSO_CLIENT_ID: test-client
           SSO_CLIENT_SECRET: isolated-test-secret
           MES_SERVICE_TOKEN: isolated-mes-service-token-more-than-32-characters
