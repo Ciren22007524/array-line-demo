@@ -426,3 +426,7 @@ client 必須開放 offline_access 並重新同意，詳見 [設定與行為](py
 ## OIDC scope 設定（2026-11-13）
 
 main 從 OIDC_SCOPES 讀取 scope，僅 openid 必要；offline_access、email、profile 選用。支援空白／逗號分隔，未設定維持 openid offline_access。原生 .env、Docker 與 Python Workers 均支援；未申請 offline_access 不要求 refresh token 或 prompt=consent。OAuth2 分支未修改。
+
+## auth-service 網址設定（2026-11-13）
+
+main 移除 Python／Compose 的正式 issuer fallback；SSO_ISSUER 必須由設定提供。本機 .env 範例改為 http://localhost:3000，HTTP 僅在明確本機旗標下允許。登入端點仍依 issuer discovery，不寫死主機名稱。

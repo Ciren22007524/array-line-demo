@@ -23,7 +23,7 @@ def create_app(monitor=None, config=None):
     app = Flask(__name__, static_folder=None)
     app.config.update(APP_ORIGIN=os.environ.get('APP_ORIGIN', ''),
         OIDC_SCOPES=os.environ.get('OIDC_SCOPES', 'openid offline_access'),
-        SSO_ISSUER=os.environ.get('SSO_ISSUER', 'https://auth.cirenjhong.com'),
+        SSO_ISSUER=os.environ.get('SSO_ISSUER', ''),
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
     app.config.update(client_config(os.environ.get))
