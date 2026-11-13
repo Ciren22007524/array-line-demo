@@ -1,39 +1,35 @@
 # Python SSO 測試
 
-使用 **Flask-OIDC 2.4.0**，與完整主程式共用登入設定。畫面沿用目前的 SSO 卡片。
-這是 Fedora 維護的 [Flask-OIDC](https://flask-oidc.readthedocs.io/en/latest/)，底層使用 Authlib。
+直接使用 **Authlib 1.9.3** 的 Flask client，與完整主程式共用登入設定。畫面沿用目前的 SSO 卡片。
+oauth2 分支也用同一套 Authlib，兩邊 `auth.py` 結構相同，只差 provider 設定與身分來源。
 
 ## 串接在哪裡
 
-`services/fdc/auth.py` 設定 Flask-OIDC；登入與回呼 view 由套件註冊。
-不再自行呼叫 `authorize_redirect`、`authorize_access_token`、`userinfo` 實作登入流程。
-
-套件的基本用法如下（Flask app 與伺服器端 session 已建立）：
+`services/fdc/auth.py` 註冊 Authlib client，並寫 `/auth/login`、`/auth/callback` 兩個 view：
 
 ```python
-from flask import g
-from flask_oidc import OpenIDConnect
+from authlib.integrations.flask_client import OAuth
 
-app.config.update(
-    OIDC_CLIENT_SECRETS={'web': {
-        'issuer': issuer, 'client_id': client_id, 'client_secret': client_secret,
-    }},
-    OIDC_SCOPES='openid offline_access',
-    OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
-)
-oidc = OpenIDConnect(app)
-oidc.oauth.oidc.client_kwargs['code_challenge_method'] = 'S256'
+client = OAuth(app, cache=cache).register('oidc',
+    client_id=client_id, client_secret=client_secret,
+    server_metadata_url=issuer + '/.well-known/openid-configuration',
+    client_kwargs={'scope': 'openid offline_access', 'code_challenge_method': 'S256',
+                   'token_endpoint_auth_method': 'client_secret_basic'})
 
-@app.get('/private')
-@oidc.require_login
-def private():
-    return {'sub': g.oidc_user.unique_id}
+@app.get('/auth/login')
+def oidc_login():
+    return client.authorize_redirect(origin + '/auth/callback')
+
+@app.get('/auth/callback')
+def oidc_callback():
+    token = client.authorize_access_token()      # 換碼＋驗證 ID token（簽章、iss、aud、nonce、exp）
+    claims, user = token['userinfo'], client.userinfo(token=token)
+    ...                                          # 核對 sub、建立本站 session
 ```
 
-套件自動提供 `/login`、`/authorize`、`/logout`，不需要自己寫換碼或 JWT 驗證。
-Array 另外設定 `/auth` prefix、沿用已登記的 `/auth/callback`，並只開放具 Origin／CSRF 的 POST 登出。
-實際程式透過套件 signals 核對 UserInfo sub、旋轉 SID，保留原有 API 與錯誤畫面。
-Flask-OIDC 2.4.0 沒有預設啟用 PKCE，也沒有核對 UserInfo sub，因此這兩點仍須在整合時補上；不是完全零設定。
+Authlib 負責 discovery、state、nonce、PKCE S256、Basic 換碼與 JWKS 簽章驗證，本站不自己寫這些。
+Array 另外核對 discovery 端點與 issuer 同源、callback 的 `iss`、UserInfo sub 與 ID token 相同，
+登入後旋轉 SID，並只開放具 Origin／CSRF 的 POST 登出。
 
 `services/fdc/web.py` 是共用的 Flask／session／API 設定；`services/fdc/sso_test.py` 是啟動入口。
 
@@ -57,18 +53,18 @@ Docker 仍可用 `docker compose -f compose.sso.yaml up --build -d`。
 
 - 由 `.env` 的 `OIDC_SCOPES` 設定（預設 `openid offline_access`），必須含 `openid`，其他選用；SSO 有回 Email／姓名就顯示，沒有也能登入。
 - callback 為 `${APP_ORIGIN}/auth/callback`，沿用 auth-service 註冊。
-- Cookie 只保存 Flask-Session 的隨機 SID；Flask-OIDC 的 token 與使用者資料保存在私有的伺服器端 session。
-- token 不出現在 HTML、API 回應、Cookie 或瀏覽器儲存空間。套件可能含 token 的 INFO 日誌不啟用。
+- Cookie 只保存 Flask-Session 的隨機 SID；session 只有顯示用的使用者資料、CSRF 與效期，token 另存在後端 token vault。
+- token 不出現在 HTML、API 回應、Cookie、session 資料或瀏覽器儲存空間。
 - 登入後旋轉 SID；交易五分鐘到期；本站 session 最多一小時；access token 到期前由後端換新，不能更新時清除登入。
 - 登出刪除伺服器 session，舊 Cookie 失效；保留 auth-service／Google 登入。
 - HTML 表單／JSON 操作維持 Origin 與 CSRF 檢查。
 - `/api/me` 回使用者及效期；測試頁不提供 MES 操作。
 
-**相較先前 Authlib 直接整合，Flask-OIDC 會在伺服器 session 保存 token**，這是套件的正常行為。
+token vault（原生 `tokens.sqlite3`、Workers 為 D1）與 session 目錄一樣屬於憑證資料。
 session 目錄預設 `data/sessions`，Compose 為 `/data/sessions`，須持久保存、限制存取並保護備份。
 不沿用舊 `auth.sqlite`，也不自動刪除舊資料庫或備份。HTTP loopback 測試需明確設定 `SSO_ALLOW_INSECURE_LOCAL=1`。
 
-驗證使用隔離 RSA provider／模擬 Google，包含套件自動路由與 `@oidc.require_login`、PKCE、Basic、錯誤 token、UserInfo sub、CSRF 與登出。
+驗證使用隔離 RSA provider／模擬 Google，包含登入路由、PKCE、Basic、錯誤 token、UserInfo sub、CSRF 與登出。
 可直接部署 [Cloudflare Python Workers](python-workers.md) 測 SSO，不需本機常駐。
 完整 Java／Python Demo 仍可用 [Tunnel](cloudflare-tunnel.md)。
 正式網域尚未切換；`npm run deploy` 仍只部署舊 Worker。
