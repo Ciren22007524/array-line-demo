@@ -17,12 +17,15 @@ class SessionOIDC(OpenIDConnect):
 
 
 def configure_auth(app):
-    """套件代管登入路由；請求 openid 與 offline_access，沿用既有 callback URL。"""
+    """套件代管登入路由；依設定申請 scopes，沿用既有 callback URL。"""
+    scopes = list(dict.fromkeys(app.config['OIDC_SCOPES'].replace(',', ' ').split()))
+    if 'openid' not in scopes:
+        raise ValueError('OIDC_SCOPES must include openid')
     issuer = app.config['SSO_ISSUER'].rstrip('/')
     app.config.update(
         OIDC_CLIENT_SECRETS={'web': {'issuer': issuer, 'client_id': app.config['SSO_CLIENT_ID'],
                                     'client_secret': app.config['SSO_CLIENT_SECRET']}},
-        OIDC_SCOPES='openid offline_access', OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
+        OIDC_SCOPES=' '.join(scopes), OIDC_INTROSPECTION_AUTH_METHOD='client_secret_basic',
         OIDC_OVERWRITE_REDIRECT_URI=app.config['APP_ORIGIN'] + '/auth/callback')
     # 套件的 INFO refresh 訊息會含 token，正式日誌不啟用它。
     logging.getLogger('flask_oidc').setLevel(logging.WARNING)
@@ -31,8 +34,8 @@ def configure_auth(app):
     client.client_kwargs.update(code_challenge_method='S256', default_timeout=8, leeway=0)
     client.framework.cache = app.config['SESSION_CACHELIB']
     client.framework.expires_in = 300
-    client.authorize_params = {'prompt':'consent'}
-    lifecycle = TokenLifecycle(app, client, oidc=True)
+    client.authorize_params = {'prompt':'consent'} if 'offline_access' in scopes else {}
+    lifecycle = TokenLifecycle(app, client, oidc=True, refresh_required='offline_access' in scopes)
     app.extensions['array_oidc'] = oidc
 
     def prepare_login(sender, **kwargs):

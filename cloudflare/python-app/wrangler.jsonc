@@ -9,7 +9,8 @@
   "preview_urls": false,
   "vars": {
     "APP_ORIGIN": "https://array.cirenjhong.com",
-    "SSO_ISSUER": "https://auth.cirenjhong.com"
+    "SSO_ISSUER": "https://auth.cirenjhong.com",
+    "OIDC_SCOPES": "openid offline_access"
   },
   "d1_databases": [
     {

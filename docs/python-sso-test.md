@@ -55,7 +55,7 @@ Docker 仍可用 `docker compose -f compose.sso.yaml up --build -d`。
 
 ## Session 與驗證
 
-- 固定要求 `openid offline_access`，不強制 email／profile；SSO 有回 Email／姓名就顯示，沒有也能登入。
+- 由 `.env` 的 `OIDC_SCOPES` 設定（預設 `openid offline_access`），必須含 `openid`，其他選用；SSO 有回 Email／姓名就顯示，沒有也能登入。
 - callback 為 `${APP_ORIGIN}/auth/callback`，沿用 auth-service 註冊。
 - Cookie 只保存 Flask-Session 的隨機 SID；Flask-OIDC 的 token 與使用者資料保存在私有的伺服器端 session。
 - token 不出現在 HTML、API 回應、Cookie 或瀏覽器儲存空間。套件可能含 token 的 INFO 日誌不啟用。
@@ -78,7 +78,7 @@ session 目錄預設 `data/sessions`，Compose 為 `/data/sessions`，須持久�
 
 Python 原生主機與 Python Workers 使用相同更新流程。先在 auth-service 的 client 設定開放
 `offline_access`，重新登入取得同意；既有 session 不會憑空取得 refresh token。
-OIDC 分支申請 `openid offline_access`，不強制 email／profile；OAuth2 分支請在既有
+OIDC 分支依 `OIDC_SCOPES` 申請（空白或逗號分隔），包含 `offline_access` 時才要求 refresh token 與同意；OAuth2 分支請在既有
 `OAUTH2_SCOPES` 加上 `offline_access`，登入會帶 `prompt=consent`，不使用 discovery 或 ID token。
 
 每次有登入使用者的請求，後端會檢查 access token；剩餘 30 秒內以
@@ -97,3 +97,5 @@ Token 只保存在後端：原生環境使用 session 目錄下的私有 SQLite�
 沒有新 ID token 也可接受。OAuth2 不接收 ID token。
 
 驗證：`poetry run python tests/refresh_token.py`。CI 另驗證真實 Workers 的 D1 持久化與換新。
+
+例如 `.env` 設定 `OIDC_SCOPES="openid email profile offline_access"`；只測基本登入可設 `OIDC_SCOPES=openid`。修改後重啟並重新登入。未設定時維持原預設，空白或缺少 openid 則啟動失敗。Workers 請用同名 vars，Docker Compose 已傳入此變數。

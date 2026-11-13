@@ -24,7 +24,7 @@ class LocalStartupTest(unittest.TestCase):
             port = reservation.getsockname()[1]
         origin = f'http://127.0.0.1:{port}'
         env = os.environ.copy()
-        for name in ('APP_ORIGIN', 'SSO_ISSUER', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_ALLOW_INSECURE_LOCAL'):
+        for name in ('APP_ORIGIN', 'SSO_ISSUER', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_ALLOW_INSECURE_LOCAL', 'OIDC_SCOPES'):
             env.pop(name, None)
         prefix = MODE.upper()
         other = 'OAUTH2' if prefix == 'OIDC' else 'OIDC'
@@ -32,12 +32,13 @@ class LocalStartupTest(unittest.TestCase):
             env.pop(name, None)
         if override:
             env[prefix+'_CLIENT_SECRET'] = provider.client_secret
+            env['OIDC_SCOPES'] = 'openid profile'
         with TemporaryDirectory() as directory, TemporaryFile(mode='w+') as log:
             path = Path(directory)/'.env'
             path.write_text('# 本機設定\n'+f'APP_ORIGIN={origin}\nSSO_ISSUER={provider.issuer}\n'
                 f'{other}_CLIENT_ID=wrong-client\n{other}_CLIENT_SECRET=wrong-secret\n'+
                 f'{prefix}_CLIENT_ID=array\n'+f'{prefix}_CLIENT_SECRET="{"wrong" if override else provider.client_secret}"\n'
-                'SSO_ALLOW_INSECURE_LOCAL=1\n', encoding='utf-8-sig')
+                'SSO_ALLOW_INSECURE_LOCAL=1\nOIDC_SCOPES=openid,email,profile,offline_access\n', encoding='utf-8-sig')
             command = [str(Path(sys.executable).parent / ('sso.exe' if os.name == 'nt' else 'sso')), '--port', str(port),
                        '--env-file', str(path), '--session-directory', str(Path(directory)/'sessions')]
             process = subprocess.Popen(command, cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -58,6 +59,8 @@ class LocalStartupTest(unittest.TestCase):
                     self.fail('CLI failed to become healthy')
                 response = client.get(origin+'/auth/login', timeout=10)
                 self.assertEqual(response.url, origin+'/')
+                self.assertEqual(provider.authorizations[-1]['scope'],
+                    ['openid profile' if override else 'openid email profile offline_access'])
                 self.assertEqual(client.get(origin+'/api/me').json()['user'], provider.profile)
                 self.assertNotIn(provider.client_secret, response.text)
             finally:

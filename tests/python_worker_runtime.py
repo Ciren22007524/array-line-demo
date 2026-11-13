@@ -24,7 +24,7 @@ if variables.exists():
     raise RuntimeError('Refusing to overwrite an existing .dev.vars file')
 prefix = MODE.upper()
 other = 'OAUTH2' if prefix == 'OIDC' else 'OIDC'
-variables.write_text(f'APP_ORIGIN="{origin}"\nSSO_ISSUER="{provider.issuer}"\n'
+variables.write_text(f'APP_ORIGIN="{origin}"\nSSO_ISSUER="{provider.issuer}"\nOIDC_SCOPES="openid,email,profile,offline_access"\n'
                      f'{prefix}_CLIENT_ID="array"\n{prefix}_CLIENT_SECRET="{provider.client_secret}"\n'
                      f'{other}_CLIENT_ID="wrong-client"\n{other}_CLIENT_SECRET="wrong-secret"\n'
                      'SSO_ALLOW_INSECURE_LOCAL="1"\n')
@@ -72,6 +72,8 @@ try:
             assert response.url == origin+'/', (response.url, response.text)
             identity = client.get(origin+'/api/auth/session').json()
             assert identity.get('user') == provider.profile, (identity, provider.refresh_count, [list(body) for body in provider.exchanges])
+            assert provider.authorizations[0]['scope'] == ['openid email profile offline_access']
+            assert provider.authorizations[0]['prompt'] == ['consent']
             assert 'code_verifier' in provider.exchanges[0]
             assert provider.refresh_count == 1, provider.exchanges
             assert provider.exchanges[-1]['grant_type'] == ['refresh_token']
