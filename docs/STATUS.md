@@ -447,3 +447,7 @@ main 的 OIDC 執行邏輯不變；共享 env 範例另同步新增 OAuth2 明�
 登入資料不在換新時同步；OIDC 新 ID token 仍驗證，不使用它更新個資。
 原生 SQLite 與 Python Workers D1 共用流程；既有 JavaScript Worker 未變更。
 client 必須開放 offline_access 並重新同意，詳見 [設定與行為](python-sso-test.md#refresh-token)。
+
+## auth-service 本機設定（2026-11-13）
+
+OAuth2 授權／換碼／UserInfo／callback 均已從環境設定讀取，沒有程式內正式主機 fallback；本機 .env 範例改為 localhost:3000。
