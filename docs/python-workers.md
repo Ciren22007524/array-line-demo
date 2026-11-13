@@ -1,14 +1,14 @@
 # Flask SSO 直接部署 Cloudflare Python Workers
 
 **Flask 可以直接部署 Workers。** 本入口打包 `services/fdc/web.py`、`auth.py`、`pages.py` 與既有頁面資產，
-與本機版本共用 Flask-OIDC；不使用 Tunnel，也不重新寫 JavaScript 登入。
+與本機版本共用 Authlib OIDC 整合；不使用 Tunnel，也不重新寫 JavaScript 登入。
 主機用 Waitress，Workers 用官方 WSGI adaptor，儲存透過 CacheLib 介面切換。
 
 ## 本次範圍
 
 - 已提供原 SSO 畫面、登入／回呼、Email／姓名、本站登出、`/api/me` 與 `/health`。
 - 主機保留私有檔案 session；Workers 用 D1 保存 session 與五分鐘 OIDC state，Cookie 都只有 SID。
-- OIDC 固定只要求 `openid`，個資缺漏不阻擋登入。PKCE／Basic／簽章驗證仍由 Flask-OIDC／Authlib 處理。
+- OIDC scopes 由 `OIDC_SCOPES` 設定（預設 `openid offline_access`），個資缺漏不阻擋登入。PKCE／Basic／簽章驗證由 Authlib 處理。
 - 不把 session 放在 Workers 暫存檔案，不用 KV 的最終一致性處理登出撤銷。
 - 加密套件在請求內載入，避免 Workers 啟動階段的 entropy 限制；沒有假造隨機數或停用驗證。
 - **本入口是 SSO 測試，不是完整流片 Demo**：Java MES 與背景模擬尚未搬進 Workers。
