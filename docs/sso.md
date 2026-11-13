@@ -16,11 +16,11 @@
 | OAUTH2_SCOPES | 必填：依 client 授權範圍填 email profile 或其中一項，不含 openid |
 | MES_SERVICE_TOKEN | 完整主程式的內部共用 token，至少32字元 |
 
-`/auth/login` 產生 state／PKCE，`/auth/callback` 後端換碼，向 UserInfo API 取得資料後建立本站 session。
+`/auth/login` 先導回 APP_ORIGIN 再產生 state／PKCE，`/auth/callback` 後端換碼，向 UserInfo API 取得資料後建立本站 session。
 `/api/me`、`/api/auth/session`、`/api/state`、命令與 POST 登出 API 維持不變。
-Cookie 只有 SID，access token 只在後端本次換碼／取資料請求使用；session 不保留 token。
+Cookie 只有 SID；session 不保留 token，token 只存在後端 token vault，供 offline_access 時換新。
 人工操作仍使用 session sub 作 actor，Origin／CSRF 及到期檢查保持原有行為。
-沒有新增角色權限、API resource 或 refresh／跨站單點登出，也沒有更改模擬產線邏輯。
+沒有新增角色權限、API resource 或跨站單點登出，也沒有更改模擬產線邏輯。
 
 原生啟動需要 Python3.11+、Java25與已下載 JDBC：
 

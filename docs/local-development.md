@@ -41,11 +41,11 @@ OAUTH2_AUTHORIZATION_URL=https://auth.cirenjhong.com/oidc/auth
 OAUTH2_TOKEN_URL=https://auth.cirenjhong.com/oidc/token
 OAUTH2_USERINFO_URL=https://auth.cirenjhong.com/oidc/userinfo
 OAUTH2_REDIRECT_URI=http://127.0.0.1:8083/auth/callback
-OAUTH2_SCOPES="email profile"
+OAUTH2_SCOPES="email profile offline_access"
 ```
 
 auth-service 必須允許完全相同的 callback：`http://127.0.0.1:8083/auth/callback`。
-需允許 `email profile`（或 OAUTH2_SCOPES 選用的資料範圍）；不需要 MES_SERVICE_TOKEN、Node.js、Java 或 Tunnel 即可啟動 SSO 測試。
+需允許 `email profile offline_access`（或 OAUTH2_SCOPES 選用的資料範圍；含 offline_access 時才要求 refresh token）；不需要 MES_SERVICE_TOKEN、Node.js、Java 或 Tunnel 即可啟動 SSO 測試。
 
 ## 每次啟動
 

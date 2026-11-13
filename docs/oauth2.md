@@ -23,7 +23,7 @@ OAUTH2_AUTHORIZATION_URL=https://auth.cirenjhong.com/oidc/auth
 OAUTH2_TOKEN_URL=https://auth.cirenjhong.com/oidc/token
 OAUTH2_USERINFO_URL=https://auth.cirenjhong.com/oidc/userinfo
 OAUTH2_REDIRECT_URI=http://127.0.0.1:8083/auth/callback
-OAUTH2_SCOPES="email profile"
+OAUTH2_SCOPES="email profile offline_access"
 ```
 
 auth-service 也在本機時，三個服務 URL 改為該服務的實際 HTTP origin＋路徑；本機開關只允許 loopback HTTP。
@@ -58,10 +58,13 @@ poetry run sso
 
 | | main：OIDC | oauth2：OAuth 2.0 |
 | --- | --- | --- |
+| 套件 | Authlib Flask client（與 oauth2 相同） | Authlib Flask client |
 | 端點設定 | issuer discovery | 授權／換碼／資料 API URL 明確必填 |
 | callback | 程式依 APP_ORIGIN 組合 | OAUTH2_REDIRECT_URI 明確必填 |
-| scopes | 固定 openid offline_access | OAUTH2_SCOPES 明確必填，不含 openid |
+| scopes | OIDC_SCOPES，必須含 openid，預設 openid offline_access | OAUTH2_SCOPES 明確必填，不含 openid |
 | 身分資料 | 驗證 ID token 並核對 UserInfo | auth-service Bearer 資料 API |
+| refresh | 有 offline_access 時後端換新 | 相同 |
+| 登入入口 | 先導回 APP_ORIGIN 再建立 state | 相同 |
 | 啟動 | poetry run sso／main.py | poetry run sso／main.py |
 
 兩組 client 可登記同一個 callback，輪流在 8083 測試；同時啟動則使用不同端口並明確調整 APP_ORIGIN／redirect URI／註冊值。

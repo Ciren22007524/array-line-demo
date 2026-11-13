@@ -51,7 +51,7 @@ OAUTH2_AUTHORIZATION_URL=https://auth.cirenjhong.com/oidc/auth
 OAUTH2_TOKEN_URL=https://auth.cirenjhong.com/oidc/token
 OAUTH2_USERINFO_URL=https://auth.cirenjhong.com/oidc/userinfo
 OAUTH2_REDIRECT_URI=https://array.cirenjhong.com/auth/callback
-OAUTH2_SCOPES="email profile"
+OAUTH2_SCOPES="email profile offline_access"
 ```
 
 auth-service 的後端 client 必須登記相同 callback：

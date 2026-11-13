@@ -51,6 +51,9 @@ def create_app(monitor=None, config=None):
 
     @app.before_request
     def protect():
+        # 先導回 APP_ORIGIN，避免 localhost／127.0.0.1 別名讓 state cookie 在 callback 遺失。
+        if request.path == '/auth/login' and request.method == 'GET' and request.host_url.rstrip('/') != app.config['APP_ORIGIN']:
+            return redirect(app.config['APP_ORIGIN'] + request.full_path.rstrip('?'))
         if request.path == '/auth/logout' and request.method != 'POST':
             return jsonify(error='method_not_allowed'), 405
         if request.path != '/auth/logout':
