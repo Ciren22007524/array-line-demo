@@ -1,4 +1,4 @@
-"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Flask-OIDC。"""
+"""在真正 workerd／Pyodide／D1 runtime 驗證共用 Authlib OIDC 整合。"""
 import os
 from pathlib import Path
 import signal
@@ -100,7 +100,7 @@ try:
             provider.profile = {'sub':'different-user'}
             assert 'error=login_failed' in client.get(origin+'/auth/login', timeout=20).url
             assert client.get(origin+'/api/me').status_code == 401
-            print('Actual Python Workers: Flask-OIDC, D1 session/state, PKCE, Basic, profile, logout and openid-only passed')
+            print('Actual Python Workers: Authlib OIDC, D1 session/state, PKCE, Basic, profile, logout and openid-only passed')
         except Exception:
             time.sleep(1)  # 等 Wrangler 將該請求的錯誤日誌送到 pipe。
             log.seek(0)

@@ -1,4 +1,4 @@
-"""同一個 Flask app 提供測試頁或產線 API；OIDC 由 Flask-OIDC 提供。"""
+"""同一個 Flask app 提供測試頁或產線 API；OIDC 由 Authlib 提供。"""
 
 from datetime import timedelta
 import os
@@ -89,16 +89,16 @@ def create_app(monitor=None, config=None):
             event('auth.response', request_id=g.sso_request_id, status=response.status_code,
                   location=safe_url(response.headers['Location']) if 'Location' in response.headers else None)
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint in ('oidc_callback', 'oidc_auth.authorize', 'legacy_oidc_callback') else 'same-origin',
+            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint == 'oidc_callback' else 'same-origin',
             'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     @app.errorhandler(Exception)
     def http_error(error):
-        if request.endpoint in ('oidc_auth.login', 'oidc_auth.authorize', 'oidc_callback'):
+        if request.endpoint in ('oidc_login', 'oidc_callback'):
             failure(error, request_id=getattr(g, 'sso_request_id', None), endpoint=request.endpoint)
             session.clear()
-            return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oidc_auth.login' else redirect('/?error=login_failed')
+            return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oidc_login' else redirect('/?error=login_failed')
         if isinstance(error, HTTPException):
             return jsonify(error=error.name.lower().replace(' ', '_')), error.code
         app.logger.error('Unhandled application error', exc_info=error)

@@ -459,24 +459,6 @@ async = ["asgiref (>=3.2)"]
 dotenv = ["python-dotenv"]
 
 [[package]]
-name = "flask-oidc"
-version = "2.4.0"
-description = "OpenID Connect extension for Flask"
-optional = false
-python-versions = "<4.0,>=3.8"
-groups = ["main"]
-files = [
-    {file = "flask_oidc-2.4.0-py3-none-any.whl", hash = "sha256:5aa398dd3e593c5ed9d94f23a948c635606d619b974b5df25de8aeb725b6ea8d"},
-    {file = "flask_oidc-2.4.0.tar.gz", hash = "sha256:e72378fcea8f90ccab874836a61f1783092a900c965e52587c1307e38b2e2153"},
-]
-
-[package.dependencies]
-authlib = ">=1.2.0,<2.0.0"
-blinker = ">=1.4.0,<2.0.0"
-flask = ">=0.12.2,<4.0.0"
-requests = ">=2.20.0,<3.0.0"
-
-[[package]]
 name = "flask-session"
 version = "0.8.0"
 description = "Server-side session support for Flask"
@@ -925,4 +907,4 @@ watchdog = ["watchdog (>=2.3)"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "e36b1a2c98d2cfb6d12791a6e36527a9dc1d5669720d59258fe5e5a7d95ff41d"
+content-hash = "5fe278d1e8f7a4ea261adf88ad585dd9fc1c8de4b8739c4b3c995497d676e1da"
