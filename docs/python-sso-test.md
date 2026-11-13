@@ -99,3 +99,10 @@ Token 只保存在後端：原生環境使用 session 目錄下的私有 SQLite�
 驗證：`poetry run python tests/refresh_token.py`。CI 另驗證真實 Workers 的 D1 持久化與換新。
 
 例如 `.env` 設定 `OIDC_SCOPES="openid email profile offline_access"`；只測基本登入可設 `OIDC_SCOPES=openid`。修改後重啟並重新登入。未設定時維持原預設，空白或缺少 openid 則啟動失敗。Workers 請用同名 vars，Docker Compose 已傳入此變數。
+
+
+本機 auth-service（localhost:3000）：在根目錄 `.env` 設定 `SSO_ISSUER=http://localhost:3000`、
+`SSO_ALLOW_INSECURE_LOCAL=1`、`APP_ORIGIN=http://127.0.0.1:8083`。OIDC 授權、換碼、JWKS、
+UserInfo 等端點由設定的 issuer discovery 取得，程式不備援到正式 auth 網域；issuer 缺漏直接拒絕啟動。
+callback 仍由 APP_ORIGIN 組合為 `/auth/callback`。`.env.example`／Wrangler 的正式網址只是可編輯的部署設定。
+Docker 內 localhost 指容器本身，連主機的 auth-service 須另設容器可連線的網址，不能直接套用原生本機設定。
