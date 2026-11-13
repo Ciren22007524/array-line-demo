@@ -24,7 +24,7 @@ services:
     depends_on: [mes]
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-https://array.cirenjhong.com}
-      SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
+      SSO_ISSUER: ${SSO_ISSUER:?Set OIDC issuer URL}
       OIDC_SCOPES: ${OIDC_SCOPES-openid offline_access}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}

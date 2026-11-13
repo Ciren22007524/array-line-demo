@@ -8,7 +8,7 @@ services:
       - "127.0.0.1:8083:8083"
     environment:
       APP_ORIGIN: ${APP_ORIGIN:?Set the public HTTPS origin}
-      SSO_ISSUER: ${SSO_ISSUER:-https://auth.cirenjhong.com}
+      SSO_ISSUER: ${SSO_ISSUER:?Set OIDC issuer URL}
       OIDC_SCOPES: ${OIDC_SCOPES-openid offline_access}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
