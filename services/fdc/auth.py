@@ -6,8 +6,9 @@ import time
 
 from flask_oidc import OpenIDConnect
 from flask_oidc.signals import after_authorize, before_authorize, before_login_redirect
-from flask import jsonify, redirect, request, session
+from flask import g, jsonify, redirect, request, session
 from token_lifecycle import TokenLifecycle
+from diagnostics import event, safe_url
 
 
 class SessionOIDC(OpenIDConnect):
@@ -39,7 +40,13 @@ def configure_auth(app):
     app.extensions['array_oidc'] = oidc
 
     def prepare_login(sender, **kwargs):
+        trace = getattr(g, 'sso_request_id', None)
+        event('oidc.discovery.start', request_id=trace, issuer=safe_url(issuer))
         metadata = sender.load_server_metadata()
+        event('oidc.discovery.result', request_id=trace, **{key:safe_url(metadata.get(key))
+            for key in ('issuer', 'authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint')})
+        event('oidc.authorize', request_id=trace, client_id=sender.client_id, scopes=app.config['OIDC_SCOPES'],
+              callback=safe_url(app.config['OIDC_OVERWRITE_REDIRECT_URI']))
         if metadata.get('issuer') != issuer or any(not metadata.get(key, '').startswith(issuer + '/')
                 for key in ('authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint')):
             raise ValueError('Invalid OIDC provider metadata')
@@ -61,6 +68,8 @@ def configure_auth(app):
                   for key in ('sub', 'email', 'name')}, csrfToken=secrets.token_urlsafe(32),
             expiresAt=time.time() + 3600)
         lifecycle.save(token)
+        event('oidc.login.success', request_id=getattr(g, 'sso_request_id', None),
+              refresh_token_received=bool(token.get('refresh_token')))
         session.permanent = True
         app.session_interface.regenerate(session)
 

@@ -29,6 +29,7 @@ jobs:
       - run: python scripts/fetch_deps.py
       - run: python tests/client_config.py
       - run: python tests/sso.py
+      - run: python tests/sso_diagnostics.py
       - run: python tests/refresh_token.py
       - run: python tests/sql_cache.py
       - run: python tests/tunnel_wsgi.py
