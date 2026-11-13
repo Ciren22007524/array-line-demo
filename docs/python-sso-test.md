@@ -121,3 +121,9 @@ Docker 內 localhost 指容器本身，連主機的 auth-service 須另設容器
 若改 .env 後仍使用舊值，先比對 code_root／revision 是否為最新專案，再看 sources 是否被 environment 覆蓋。
 若啟動 PID 與預期不同，或服務啟動因 8083 已被占用失敗，確認實際占用該埠的舊程序。
 重新從本站 `/auth/login` 開始，不使用舊的授權網址。提供以上日誌即可排查，不需貼 secret、token、code 或完整授權 URL。
+
+
+登入入口 `/auth/login` 會先轉到 APP_ORIGIN，再建立 state 與 cookie，避免 localhost／127.0.0.1
+混用造成 callback 無法帶回 session。`oidc.callback.state` 只記錄 cookie、session state、cache state
+是否存在，不輸出其值；MismatchingStateError 是本站交易驗證失敗，與 Google 設定傳播不同。
+缺少 state 或重放 callback 仍拒絕登入，不能關閉 CSRF 檢查來排除錯誤。
