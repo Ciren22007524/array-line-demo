@@ -63,6 +63,13 @@ class LocalStartupTest(unittest.TestCase):
                     ['openid profile' if override else 'openid email profile offline_access'])
                 self.assertEqual(client.get(origin+'/api/me').json()['user'], provider.profile)
                 self.assertNotIn(provider.client_secret, response.text)
+                log.seek(0)
+                diagnostics = log.read()
+                self.assertIn('startup.runtime', diagnostics)
+                self.assertIn(str(path), diagnostics)
+                self.assertIn('startup.sources', diagnostics)
+                self.assertIn('oidc.authorize', diagnostics)
+                self.assertNotIn(provider.client_secret, diagnostics)
             finally:
                 client.close()
                 process.terminate()
