@@ -28,6 +28,7 @@ class Default(WorkerEntrypoint):
         if not hasattr(self, 'app'):
             self.app = create_app(config={
                 'APP_ORIGIN': self.env.APP_ORIGIN, 'SSO_ISSUER': self.env.SSO_ISSUER,
+                'OIDC_SCOPES': getattr(self.env, 'OIDC_SCOPES', 'openid offline_access'),
                 **client_config(lambda key: getattr(self.env, key, '')),
                 'ALLOW_INSECURE_LOCAL': getattr(self.env, 'SSO_ALLOW_INSECURE_LOCAL', '0') == '1',
                 'SESSION_CACHELIB': SqlCache(execute), 'FAVICON_SVG': FAVICON,
