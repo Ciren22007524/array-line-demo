@@ -1,7 +1,7 @@
 """SSO-protected synthetic equipment/FDC monitor and same-origin dashboard."""
 
 import argparse
-from dotenv import load_dotenv
+from diagnostics import load_environment
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
@@ -303,7 +303,7 @@ def main():
     parser.add_argument('--session-directory', default='data/sessions')
     parser.add_argument('--env-file', default=str(ROOT / '.env'))
     args = parser.parse_args()
-    load_dotenv(args.env_file, encoding='utf-8-sig', override=False)
+    load_environment(args.env_file)
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
     if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
