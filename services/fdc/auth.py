@@ -5,8 +5,9 @@ import time
 from urllib.parse import urlsplit
 
 from authlib.integrations.flask_client import OAuth
-from flask import jsonify, redirect, request, session
+from flask import g, jsonify, redirect, request, session
 from token_lifecycle import TokenLifecycle
+from diagnostics import event, safe_url
 
 
 def configure_auth(app):
@@ -31,19 +32,32 @@ def configure_auth(app):
 
     @app.get('/auth/login')
     def oauth_login():
+        event('oauth2.authorize', request_id=g.sso_request_id, client_id=client.client_id, scopes=' '.join(scopes),
+              authorization_url=safe_url(app.config['OAUTH2_AUTHORIZATION_URL']),
+              callback=safe_url(app.config['OAUTH2_REDIRECT_URI']))
         lifecycle.clear()
         return client.authorize_redirect(app.config['OAUTH2_REDIRECT_URI'], **({'prompt':'consent'} if 'offline_access' in scopes else {}))
 
     @app.get('/auth/callback')
     def oauth_callback():
+        state = request.args.get('state')
+        key = f'_state_oauth2_{state}' if state else ''
+        event('oauth2.callback.state', request_id=g.sso_request_id,
+              origin=safe_url(request.host_url), expected_origin=safe_url(app.config['APP_ORIGIN']),
+              session_cookie_present=app.config['SESSION_COOKIE_NAME'] in request.cookies,
+              state_received=bool(state), session_state_present=bool(state and key in session),
+              cached_state_present=bool(state and client.framework.cache.get(key)))
         if any(len(request.args.getlist(key)) != 1 for key in request.args):
             raise ValueError('Invalid callback parameters')
+        event('oauth2.token.start', request_id=g.sso_request_id, token_url=safe_url(app.config['OAUTH2_TOKEN_URL']))
         token = client.authorize_access_token(allow_redirects=False)
         # 純 OAuth 2.0；不以 ID token／nonce／JWT 當登入依據。
         expires = token.get('expires_at', 0)
         if 'id_token' in token or not isinstance(expires, (int, float)) or not math.isfinite(expires) or expires <= time.time():
             raise ValueError('Invalid OAuth token response')
         response = client.get(app.config['OAUTH2_USERINFO_URL'], token=token, allow_redirects=False, timeout=8)
+        event('oauth2.userinfo.result', request_id=g.sso_request_id,
+              userinfo_url=safe_url(app.config['OAUTH2_USERINFO_URL']), status=response.status_code)
         if response.status_code != 200:
             raise ValueError('OAuth2 user API did not return 200')
         user = response.json()
@@ -56,6 +70,8 @@ def configure_auth(app):
                              for key in ('sub', 'email', 'name')},
                        csrfToken=secrets.token_urlsafe(32), expiresAt=time.time()+3600)
         lifecycle.save(token)
+        event('oauth2.login.success', request_id=g.sso_request_id,
+              refresh_token_received=bool(token.get('refresh_token')))
         session.permanent = True
         app.session_interface.regenerate(session)
         return redirect(app.config['APP_ORIGIN']+'/')

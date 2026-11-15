@@ -10,11 +10,12 @@ from urllib.parse import urlsplit
 from cachelib import FileSystemCache
 from flask_session import Session
 
-from flask import Flask, Response, jsonify, redirect, request, send_file, session
+from flask import Flask, Response, g, jsonify, redirect, request, send_file, session
 from werkzeug.exceptions import HTTPException
 from auth import configure_auth
 from client_settings import client_config
 from pages import page
+from diagnostics import event, failure, safe_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,6 +29,12 @@ def create_app(monitor=None, config=None):
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
     app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
+    event('startup.config', mode='oauth2', app_origin=safe_url(app.config['APP_ORIGIN']),
+          **{key.lower():safe_url(app.config[key]) for key in ('OAUTH2_AUTHORIZATION_URL', 'OAUTH2_TOKEN_URL',
+             'OAUTH2_USERINFO_URL', 'OAUTH2_REDIRECT_URI')},
+          client_id=app.config['SSO_CLIENT_ID'], client_secret_configured=bool(app.config['SSO_CLIENT_SECRET']),
+          scopes=app.config['OAUTH2_SCOPES'], allow_insecure_local=app.config['ALLOW_INSECURE_LOCAL'],
+          client_pair='OAUTH2' if os.environ.get('OAUTH2_CLIENT_ID') or os.environ.get('OAUTH2_CLIENT_SECRET') else 'SSO/config')
     for value in (app.config['APP_ORIGIN'],):
         uri = urlsplit(value)
         local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
@@ -51,8 +58,13 @@ def create_app(monitor=None, config=None):
 
     @app.before_request
     def protect():
+        if request.path.startswith('/auth/'):
+            g.sso_request_id = secrets.token_hex(6)
+            event('auth.request', request_id=g.sso_request_id, method=request.method, path=request.path,
+                  origin=safe_url(request.host_url), session_cookie_present=app.config['SESSION_COOKIE_NAME'] in request.cookies)
         # 先導回 APP_ORIGIN，避免 localhost／127.0.0.1 別名讓 state cookie 在 callback 遺失。
         if request.path == '/auth/login' and request.method == 'GET' and request.host_url.rstrip('/') != app.config['APP_ORIGIN']:
+            event('auth.canonical_redirect', request_id=g.sso_request_id, origin=safe_url(app.config['APP_ORIGIN']))
             return redirect(app.config['APP_ORIGIN'] + request.full_path.rstrip('?'))
         if request.path == '/auth/logout' and request.method != 'POST':
             return jsonify(error='method_not_allowed'), 405
@@ -75,14 +87,18 @@ def create_app(monitor=None, config=None):
 
     @app.after_request
     def secure(response):
+        if hasattr(g, 'sso_request_id'):
+            event('auth.response', request_id=g.sso_request_id, status=response.status_code,
+                  location=safe_url(response.headers['Location']) if 'Location' in response.headers else None)
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint in ('oauth_callback',) else 'same-origin',
+            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' if request.endpoint == 'oauth_callback' else 'same-origin',
             'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     @app.errorhandler(Exception)
     def http_error(error):
         if request.endpoint in ('oauth_login', 'oauth_callback'):
+            failure(error, request_id=getattr(g, 'sso_request_id', None), endpoint=request.endpoint)
             session.clear()
             return (jsonify(error='sso_unavailable'), 503) if request.endpoint == 'oauth_login' else redirect('/?error=login_failed')
         if isinstance(error, HTTPException):

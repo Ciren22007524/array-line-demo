@@ -71,3 +71,19 @@ OAUTH2_REDIRECT_URI=http://127.0.0.1:8083/auth/callback
 以上端點都從設定讀取，程式不備援到正式 auth 網域。根目錄的 `.env.local.example` 已提供本機值；
 `.env.example` 與 Wrangler 的正式網址只是可編輯的部署設定。修改 `.env` 後重啟並重新登入。
 Docker 內 localhost 指容器本身；連主機上的 auth-service 須設容器可連線的網址。
+
+
+## 登入診斷 log
+
+啟動的 terminal 預設顯示 `array.sso` 日誌，欄位與 main 相同，只是事件改用 `oauth2.` 前綴：
+
+- `startup.runtime`：git revision（無 git 時為 unavailable）、PID、Python、程式實際位置、工作目錄、.env 絕對路徑與是否存在。
+- `startup.sources`：每個 `OAUTH2_*`／client 設定來自 terminal 環境、env_file 或 default，以及被環境變數蓋過的檔案欄位。
+- `startup.config`：實際授權／換碼／資料 API／callback URL（去掉 query）、client ID、scopes，以及 secret 是否已設定（不顯示值）。
+- `oauth2.authorize`／`oauth2.token.start`／`oauth2.userinfo.result`：授權使用的公開設定、換碼端點與資料 API 的 HTTP 狀態。
+- `oauth2.callback.state`：只記錄 cookie、session state、cache state 是否存在，不輸出其值。
+- `auth.request`／`auth.response`／`auth.failure`：同一 request_id 的路由、狀態、錯誤類型與上游 HTTP 狀態；不印完整 URL query 或例外內容。
+
+若改 .env 後仍使用舊值，先比對 code_root／revision，再看 sources 是否被 environment 覆蓋。
+`mismatching_state` 是本站交易驗證失敗（多半是 localhost／127.0.0.1 混用或舊授權網址），重新從 `/auth/login` 開始。
+提供以上日誌即可排查，不需貼 secret、token、code 或完整授權 URL。
