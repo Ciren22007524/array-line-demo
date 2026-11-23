@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 import os
+import time
 from pathlib import Path
 import secrets
 import time
@@ -18,6 +19,7 @@ from pages import page
 from diagnostics import event, failure, safe_url
 
 ROOT = Path(__file__).resolve().parents[2]
+DEMO_ACTOR = {'sub': 'demo-operator', 'email': '', 'name': 'Demo Operator'}
 
 
 def create_app(monitor=None, config=None):
@@ -26,21 +28,34 @@ def create_app(monitor=None, config=None):
         OIDC_SCOPES=os.environ.get('OIDC_SCOPES', 'openid offline_access'),
         SSO_ISSUER=os.environ.get('SSO_ISSUER', ''),
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
-        ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1')
+        ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1',
+        DEMO_MODE=os.environ.get('DEMO_MODE') == '1')
     app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
-    event('startup.config', mode='oidc', issuer=safe_url(app.config['SSO_ISSUER']),
-          app_origin=safe_url(app.config['APP_ORIGIN']), callback=safe_url(app.config['APP_ORIGIN']+'/auth/callback'),
-          client_id=app.config['SSO_CLIENT_ID'], client_secret_configured=bool(app.config['SSO_CLIENT_SECRET']),
-          scopes=app.config['OIDC_SCOPES'], allow_insecure_local=app.config['ALLOW_INSECURE_LOCAL'],
-          client_pair='OIDC' if os.environ.get('OIDC_CLIENT_ID') or os.environ.get('OIDC_CLIENT_SECRET') else 'SSO/config')
+    demo = app.config['DEMO_MODE']
+    if demo:
+        # 本機展示：不經 SSO，以固定 actor 記錄人工操作；只允許 loopback HTTP origin。
+        if monitor is None:
+            raise ValueError('DEMO_MODE is only available for the equipment monitor')
+        app.config['APP_ORIGIN'] = app.config['APP_ORIGIN'] or 'http://127.0.0.1:8082'
+        if urlsplit(app.config['APP_ORIGIN']).hostname not in ('127.0.0.1', 'localhost'):
+            raise ValueError('DEMO_MODE requires a loopback APP_ORIGIN')
+        app.config['ALLOW_INSECURE_LOCAL'] = True
+        event('startup.demo_mode', app_origin=safe_url(app.config['APP_ORIGIN']), actor=DEMO_ACTOR['sub'],
+              warning='DEMO MODE: SSO is disabled; bind to loopback only')
+    else:
+        event('startup.config', mode='oidc', issuer=safe_url(app.config['SSO_ISSUER']),
+              app_origin=safe_url(app.config['APP_ORIGIN']), callback=safe_url(app.config['APP_ORIGIN']+'/auth/callback'),
+              client_id=app.config['SSO_CLIENT_ID'], client_secret_configured=bool(app.config['SSO_CLIENT_SECRET']),
+              scopes=app.config['OIDC_SCOPES'], allow_insecure_local=app.config['ALLOW_INSECURE_LOCAL'],
+              client_pair='OIDC' if os.environ.get('OIDC_CLIENT_ID') or os.environ.get('OIDC_CLIENT_SECRET') else 'SSO/config')
     issuer = app.config['SSO_ISSUER'].rstrip('/')
-    for value in (issuer, app.config['APP_ORIGIN']):
+    for value in ((app.config['APP_ORIGIN'],) if demo else (issuer, app.config['APP_ORIGIN'])):
         uri = urlsplit(value)
         local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
         if uri.scheme not in (('https', 'http') if local else ('https',)) or not uri.netloc or uri.path or uri.query or uri.fragment or uri.username or uri.password:
             raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
-    if not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip():
+    if not demo and (not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip()):
         raise ValueError('SSO client ID and secret are required')
     cache = app.config.get('SESSION_CACHELIB')
     if cache is None:
@@ -57,6 +72,15 @@ def create_app(monitor=None, config=None):
 
     @app.before_request
     def protect():
+        if demo:
+            if request.method == 'GET' and request.path in ('/', '/login', '/auth/login'):
+                # 統一用 APP_ORIGIN 開啟，避免 localhost／127.0.0.1 混用讓 Origin 檢查失敗。
+                if request.host_url.rstrip('/') != app.config['APP_ORIGIN'] or request.path != '/':
+                    return redirect(app.config['APP_ORIGIN'] + '/')
+            if not session.get('user') or session.get('expiresAt', 0) <= time.time():
+                session.clear()
+                session.update(user=dict(DEMO_ACTOR), csrfToken=secrets.token_urlsafe(32), expiresAt=time.time() + 3600)
+                session.permanent = True
         if request.path.startswith('/auth/'):
             g.sso_request_id = secrets.token_hex(6)
             event('auth.request', request_id=g.sso_request_id, method=request.method, path=request.path,
@@ -66,7 +90,7 @@ def create_app(monitor=None, config=None):
             return redirect(app.config['APP_ORIGIN'] + request.full_path.rstrip('?'))
         if request.path == '/auth/logout' and request.method != 'POST':
             return jsonify(error='method_not_allowed'), 405
-        if request.path != '/auth/logout':
+        if request.path != '/auth/logout' and not demo:
             response = app.extensions['token_lifecycle'].protect()
             if response is not None:
                 return response
@@ -81,7 +105,13 @@ def create_app(monitor=None, config=None):
                 if not csrf or not csrf.isascii() or not secrets.compare_digest(csrf, session.get('csrfToken', '')):
                     return jsonify(error='csrf_failed'), 403
 
-    configure_auth(app)
+    if demo:
+        @app.post('/auth/logout')
+        def logout():
+            session.clear()
+            return jsonify(ok=True) if request.is_json else redirect('/')
+    else:
+        configure_auth(app)
 
     @app.after_request
     def secure(response):
@@ -127,6 +157,8 @@ def create_app(monitor=None, config=None):
     @app.get('/api/auth/session')
     def identity():
         data = {key: session[key] for key in ('user', 'expiresAt')}
+        if demo:
+            data['demoMode'] = True
         if request.path == '/api/auth/session':
             data['csrfToken'] = session['csrfToken']
         return jsonify(data)

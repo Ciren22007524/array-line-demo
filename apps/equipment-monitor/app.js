@@ -148,6 +148,11 @@ async function initialize() {
     loginSession = await request('/api/auth/session');
     $('signed-in-user').textContent = loginSession.user.name || loginSession.user.email || loginSession.user.sub;
     $('signed-in-user').title = [loginSession.user.email, loginSession.user.sub].filter(Boolean).join(' · ');
+    if (loginSession.demoMode) {
+      $('demo-banner').hidden = false;
+      document.querySelector('.demo-tag').textContent = 'DEMO MODE';
+      $('logout').hidden = true;
+    }
     poll();
   } catch(error) { notify('登入服務暫時無法使用，請重新整理。', true); }
 }
