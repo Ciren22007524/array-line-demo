@@ -56,6 +56,11 @@ docker compose -f compose.demo.yaml up --build
 
 DEMO MODE 不經 SSO，人工操作記錄為 `demo-operator`，只綁本機 loopback；CSRF 與 Origin 檢查維持不變。
 
+### 線上展示
+
+前端放在 Cloudflare Pages、後端是 Cloudflare Containers 上的真實 MES＋monitor，免登入、所有訪客共用一條模擬產線並會自動重置。
+設計與部署步驟見 [線上公開展示](docs/public-demo.md)。
+
 ## 技術重點
 
 - **hold 意圖先持久化**：FDC 判定異常後，先把「MES 應為 HELD」寫進 monitor 的 SQLite，再呼叫 MES；服務中斷後會繼續同步。
