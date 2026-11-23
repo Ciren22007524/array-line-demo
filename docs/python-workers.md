@@ -4,7 +4,7 @@
 與本機版本共用 Authlib OIDC 整合；不使用 Tunnel，也不重新寫 JavaScript 登入。
 主機用 Waitress，Workers 用官方 WSGI adaptor，儲存透過 CacheLib 介面切換。
 
-## 本次範圍
+## 範圍
 
 - 已提供原 SSO 畫面、登入／回呼、Email／姓名、本站登出、`/api/me` 與 `/health`。
 - 主機保留私有檔案 session；Workers 用 D1 保存 session 與五分鐘 OIDC state，Cookie 都只有 SID。
@@ -66,7 +66,7 @@ https://array.cirenjhong.com/auth/callback
 4. 開 `https://array.cirenjhong.com/health`，再從首頁測登入與登出。
 
 過程有短暫切換，其他子服務不需要動。舊服務先保留作回退，不同時處理同一 hostname。
-本次開發沒有更動正式 Cloudflare、D1、auth-service 或 DNS。
+本文件只說明部署步驟，程式本身不修改正式 Cloudflare、D1、auth-service 或 DNS。
 `npm run deploy` 仍指舊 JavaScript Worker；部署這個版本請用本文件的 pywrangler 指令。
 後續程式更新前，重新執行打包指令，避免部署舊的 `.worker-build` 產物。
 

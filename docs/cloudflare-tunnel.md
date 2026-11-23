@@ -48,7 +48,7 @@ Docker 的 localhost 是 Tunnel 容器自己，請使用服務名稱。只公開
 若提示 DNS record 已存在，只處理該 hostname 的舊記錄，不改 auth／butler 等服務。
 Cloudflare 會建立 Tunnel 的 DNS；同一 hostname 不要再被 Worker route 攔截。
 
-切換會短暫中斷；本次程式調整沒有修改 Cloudflare／DNS。可用另一個測試 hostname 先驗證，
+切換會短暫中斷；Cloudflare 與 DNS 的變更需在 Dashboard 手動進行。可用另一個測試 hostname 先驗證，
 但 APP_ORIGIN 與 auth-service callback 也要對應。舊 Worker 暫留作回退，不再擴充第二套登入。
 回退時先移除 Tunnel 的該 hostname route／DNS，再把 Custom Domain 加回原 Worker。
 
