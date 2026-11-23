@@ -5,6 +5,8 @@
 !build/
 !build/deps/
 !build/deps/sqlite-jdbc.jar
+!scripts/
+!scripts/fetch_deps.py
 !services/fdc/
 !services/fdc/*.py
 !services/fdc/Dockerfile
