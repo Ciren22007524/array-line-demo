@@ -294,6 +294,15 @@ class Monitor:
             self.db.close()
 
 
+def check_demo_bind(host, environ):
+    """DEMO_MODE 不需登入，只能綁 loopback；容器內綁 0.0.0.0 需另設 DEMO_CONTAINER=1。"""
+    if environ.get('DEMO_MODE') != '1':
+        return
+    if host == '127.0.0.1' or (host == '0.0.0.0' and environ.get('DEMO_CONTAINER') == '1'):
+        return
+    raise ValueError('DEMO_MODE only binds to 127.0.0.1 (or 0.0.0.0 inside the demo container with DEMO_CONTAINER=1)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default='127.0.0.1')
@@ -304,6 +313,7 @@ def main():
     parser.add_argument('--env-file', default=str(ROOT / '.env'))
     args = parser.parse_args()
     load_environment(args.env_file)
+    check_demo_bind(args.host, os.environ)
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
     if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
@@ -326,6 +336,8 @@ def main():
     worker = threading.Thread(target=loop, daemon=True)
     worker.start()
     print(f'Equipment monitor: http://{args.host}:{args.port} (SIMULATION ONLY)', flush=True)
+    if app.config['DEMO_MODE']:
+        print(f'*** DEMO MODE: SSO disabled, operator actions recorded as demo-operator. Open {app.config["APP_ORIGIN"]} ***', flush=True)
     try:
         server.run()
     except KeyboardInterrupt:
