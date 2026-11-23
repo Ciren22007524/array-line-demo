@@ -458,3 +458,10 @@ main 改用 Authlib 後，兩分支 `auth.py` 結構與依賴一致。本輪移�
 `/auth/login` 先導回 APP_ORIGIN，避免 localhost／127.0.0.1 別名在 callback 遺失 state cookie，並新增對應測試。
 `token_lifecycle.py` 移除 Flask-OIDC 時代的 session 同步，與 main 完全相同。
 共用 env 範例與 main 一致；修正文件中 main scopes、refresh 與 scopes 範例的過時描述。診斷日誌仍只在 main。
+
+## oauth2 移植登入診斷日誌（2026-11-15）
+
+從 main 移植 `diagnostics.py`：啟動設定來源、revision／PID、request_id 追蹤、callback state 存在性與安全錯誤摘要。
+設定欄位依 `client_settings.MODE` 選擇，oauth2 記錄五個 `OAUTH2_*` 與 OAuth2 client；事件改用 `oauth2.*` 前綴，
+並新增換碼端點與資料 API HTTP 狀態。仍只記錄允許的公開欄位，不印 secret／token／授權碼／完整查詢字串。
+`sso_test.py`、`monitor.py` 與 Python Worker 打包共用；新增 tests/sso_diagnostics.py 並加入 CI。

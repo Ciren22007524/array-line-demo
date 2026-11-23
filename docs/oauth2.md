@@ -65,6 +65,7 @@ poetry run sso
 | 身分資料 | 驗證 ID token 並核對 UserInfo | auth-service Bearer 資料 API |
 | refresh | 有 offline_access 時後端換新 | 相同 |
 | 登入入口 | 先導回 APP_ORIGIN 再建立 state | 相同 |
+| 診斷日誌 | `array.sso`，`oidc.*` 事件 | `array.sso`，`oauth2.*` 事件，不記錄 secret／token／code |
 | 啟動 | poetry run sso／main.py | poetry run sso／main.py |
 
 兩組 client 可登記同一個 callback，輪流在 8083 測試；同時啟動則使用不同端口並明確調整 APP_ORIGIN／redirect URI／註冊值。
