@@ -1,5 +1,17 @@
 # Array Python SSO
 
+> 共用 `.env`：main 讀 OIDC_CLIENT_ID／OIDC_CLIENT_SECRET；oauth2 讀 OAUTH2_CLIENT_ID／OAUTH2_CLIENT_SECRET。
+> APP_ORIGIN 與本機開關共用；SSO_ISSUER 僅供 OIDC 使用，oauth2 另外明確設定授權／換碼／資料 API／callback／scopes；舊 SSO_CLIENT_ID／SECRET 仍相容。填入新組任一欄位後，必須成對填齊，不會混用舊 secret。
+
+本機展示不需要 SSO，見 README 的快速開始（`compose.demo.yaml`／`DEMO_MODE=1`）。正式部署入口：
+
+- [純 Cloudflare 的 Python SSO 測試](python-workers.md)：不需本機常駐或 Tunnel，D1 保存 session。
+- [IntelliJ／Poetry 本機啟動](local-development.md)：設定一次 `.env`，以 `poetry run sso` 啟動。
+- [完整流片 Demo＋Tunnel](cloudflare-tunnel.md)：Java MES 與 Python 主程式；完整 Demo 的全 Cloudflare 部署尚未定案。
+- [舊 JavaScript Worker](cloudflare-sso-test.md)：保留為回退，不再作新登入整合入口。`npm run deploy` 只部署這個舊 Worker；
+  Python Workers 使用 pywrangler 指令。
+- [OIDC 與 OAuth 2.0 分支比較](branch-comparison.md)
+
 主程式與測試頁統一直接使用 Authlib Flask client，設定在 `services/fdc/auth.py`。
 Authlib 負責 discovery、Basic＋PKCE、state／nonce 與 ID token 驗證；本站寫登入／回呼兩個 view，
 核對 UserInfo sub，維持既有 API、SID 旋轉和錯誤畫面。
