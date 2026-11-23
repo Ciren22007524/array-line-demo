@@ -1,8 +1,8 @@
 """同一個 Flask app 提供測試頁或產線 API；OIDC 由 Authlib 提供。"""
 
 from datetime import timedelta
+from collections import deque
 import os
-import time
 from pathlib import Path
 import secrets
 import time
@@ -20,6 +20,29 @@ from diagnostics import event, failure, safe_url
 
 ROOT = Path(__file__).resolve().parents[2]
 DEMO_ACTOR = {'sub': 'demo-operator', 'email': '', 'name': 'Demo Operator'}
+PUBLIC_ACTOR = {'sub': 'public-demo-visitor', 'email': '', 'name': 'Demo Visitor'}
+
+
+class RateLimiter:
+    """公開展示的指令限流：每個來源與全站各自一個滑動視窗。"""
+    def __init__(self, per_client, total, window=60.0, clock=time.monotonic):
+        self.per_client, self.total, self.window, self.clock = per_client, total, window, clock
+        self.clients, self.all = {}, deque()
+
+    def hit(self, client):
+        now = self.clock()
+        bucket = self.clients.setdefault(client, deque())
+        for queue in (bucket, self.all):
+            while queue and queue[0] <= now - self.window:
+                queue.popleft()
+        if len(bucket) >= self.per_client or len(self.all) >= self.total:
+            oldest = bucket[0] if len(bucket) >= self.per_client else self.all[0]
+            return max(1, int(oldest + self.window - now) + 1)
+        bucket.append(now)
+        self.all.append(now)
+        if len(self.clients) > 10000:
+            self.clients = {key: value for key, value in self.clients.items() if value}
+        return 0
 
 
 def create_app(monitor=None, config=None):
@@ -29,11 +52,31 @@ def create_app(monitor=None, config=None):
         SSO_ISSUER=os.environ.get('SSO_ISSUER', ''),
         SESSION_DIRECTORY='data/sessions', MAX_CONTENT_LENGTH=8192,
         ALLOW_INSECURE_LOCAL=os.environ.get('SSO_ALLOW_INSECURE_LOCAL') == '1',
-        DEMO_MODE=os.environ.get('DEMO_MODE') == '1')
+        DEMO_MODE=os.environ.get('DEMO_MODE') == '1',
+        PUBLIC_DEMO=os.environ.get('PUBLIC_DEMO') == '1',
+        PUBLIC_DEMO_ORIGINS=os.environ.get('PUBLIC_DEMO_ORIGINS', ''),
+        PUBLIC_DEMO_IDLE_RESET=int(os.environ.get('PUBLIC_DEMO_IDLE_RESET', '600')),
+        PUBLIC_DEMO_RATE=(int(os.environ.get('PUBLIC_DEMO_CLIENT_RATE', '30')), int(os.environ.get('PUBLIC_DEMO_TOTAL_RATE', '120'))))
     app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
-    demo = app.config['DEMO_MODE']
-    if demo:
+    demo, public = app.config['DEMO_MODE'], app.config['PUBLIC_DEMO']
+    origins = []
+    if public:
+        # 公開展示：前後分離、免登入、不使用 cookie；只接受設定的前端 origin，指令限流。
+        if demo:
+            raise ValueError('PUBLIC_DEMO and DEMO_MODE cannot be enabled together')
+        if monitor is None:
+            raise ValueError('PUBLIC_DEMO is only available for the equipment monitor')
+        origins = [value.strip().rstrip('/') for value in app.config['PUBLIC_DEMO_ORIGINS'].split(',') if value.strip()]
+        if not origins:
+            raise ValueError('PUBLIC_DEMO_ORIGINS must list the frontend origin')
+        allowed = {app.config['APP_ORIGIN'], *origins}
+        limiter = RateLimiter(*app.config['PUBLIC_DEMO_RATE'])
+        event('startup.public_demo', app_origin=safe_url(app.config['APP_ORIGIN']),
+              frontend_origins=[safe_url(value) for value in origins], actor=PUBLIC_ACTOR['sub'],
+              idle_reset_seconds=app.config['PUBLIC_DEMO_IDLE_RESET'], rate_per_minute=app.config['PUBLIC_DEMO_RATE'],
+              warning='PUBLIC DEMO: no login; all visitors share one simulated line')
+    elif demo:
         # 本機展示：不經 SSO，以固定 actor 記錄人工操作；只允許 loopback HTTP origin。
         if monitor is None:
             raise ValueError('DEMO_MODE is only available for the equipment monitor')
@@ -50,12 +93,13 @@ def create_app(monitor=None, config=None):
               scopes=app.config['OIDC_SCOPES'], allow_insecure_local=app.config['ALLOW_INSECURE_LOCAL'],
               client_pair='OIDC' if os.environ.get('OIDC_CLIENT_ID') or os.environ.get('OIDC_CLIENT_SECRET') else 'SSO/config')
     issuer = app.config['SSO_ISSUER'].rstrip('/')
-    for value in ((app.config['APP_ORIGIN'],) if demo else (issuer, app.config['APP_ORIGIN'])):
+    for value in ((app.config['APP_ORIGIN'],) if demo else (app.config['APP_ORIGIN'], *origins) if public
+                  else (issuer, app.config['APP_ORIGIN'])):
         uri = urlsplit(value)
         local = app.config.get('ALLOW_INSECURE_LOCAL') and uri.hostname in ('127.0.0.1', 'localhost')
         if uri.scheme not in (('https', 'http') if local else ('https',)) or not uri.netloc or uri.path or uri.query or uri.fragment or uri.username or uri.password:
             raise ValueError('SSO URLs must be HTTPS origins; explicit loopback development only')
-    if not demo and (not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip()):
+    if not (demo or public) and (not app.config['SSO_CLIENT_ID'] or not app.config['SSO_CLIENT_SECRET'].strip()):
         raise ValueError('SSO client ID and secret are required')
     cache = app.config.get('SESSION_CACHELIB')
     if cache is None:
@@ -72,6 +116,27 @@ def create_app(monitor=None, config=None):
 
     @app.before_request
     def protect():
+        if public:
+            if request.path == '/login' or request.path.startswith('/auth/'):
+                return redirect('/') if request.method == 'GET' else (jsonify(error='not_found'), 404)
+            if not request.path.startswith('/api/'):
+                return None
+            origin = request.headers.get('Origin')
+            if request.method == 'OPTIONS':
+                return (Response(status=204) if origin in allowed else (jsonify(error='origin_not_allowed'), 403))
+            g.user = PUBLIC_ACTOR
+            if request.method == 'POST':
+                # 不使用 cookie，CSRF 無從利用；仍只接受前端 origin，並限制指令頻率。
+                if origin not in allowed:
+                    return jsonify(error='origin_not_allowed'), 403
+                # Worker 是唯一入口並帶入 CF-Connecting-IP；容器不直接對外。
+                retry = limiter.hit(request.headers.get('CF-Connecting-IP') or request.remote_addr or 'unknown')
+                if retry:
+                    response = jsonify(error='rate_limited')
+                    response.status_code = 429
+                    response.headers['Retry-After'] = str(retry)
+                    return response
+            return None
         if demo:
             if request.method == 'GET' and request.path in ('/', '/login', '/auth/login'):
                 # 統一用 APP_ORIGIN 開啟，避免 localhost／127.0.0.1 混用讓 Origin 檢查失敗。
@@ -105,7 +170,9 @@ def create_app(monitor=None, config=None):
                 if not csrf or not csrf.isascii() or not secrets.compare_digest(csrf, session.get('csrfToken', '')):
                     return jsonify(error='csrf_failed'), 403
 
-    if demo:
+    if public:
+        pass
+    elif demo:
         @app.post('/auth/logout')
         def logout():
             session.clear()
@@ -115,6 +182,10 @@ def create_app(monitor=None, config=None):
 
     @app.after_request
     def secure(response):
+        if public and request.path.startswith('/api/') and request.headers.get('Origin') in allowed:
+            response.headers.update({'Access-Control-Allow-Origin': request.headers['Origin'], 'Vary': 'Origin',
+                'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+                'Access-Control-Allow-Headers': 'Content-Type, X-CSRF-Token', 'Access-Control-Max-Age': '600'})
         if hasattr(g, 'sso_request_id'):
             event('auth.response', request_id=g.sso_request_id, status=response.status_code,
                   location=safe_url(response.headers['Location']) if 'Location' in response.headers else None)
@@ -139,7 +210,7 @@ def create_app(monitor=None, config=None):
     def home():
         if monitor is None:
             return page(session if session.get('user') else None, 'error' in request.args)
-        if request.path == '/' and not session.get('user'):
+        if request.path == '/' and not public and not session.get('user'):
             return redirect('/login')
         return send_file(ROOT / 'apps/equipment-monitor' / ('index.html' if request.path == '/' else 'login.html'))
 
@@ -156,6 +227,9 @@ def create_app(monitor=None, config=None):
     @app.get('/api/me')
     @app.get('/api/auth/session')
     def identity():
+        if public:
+            return jsonify(user=PUBLIC_ACTOR, expiresAt=None, csrfToken='', demoMode=True, publicDemo=True,
+                           idleResetSeconds=app.config['PUBLIC_DEMO_IDLE_RESET'])
         data = {key: session[key] for key in ('user', 'expiresAt')}
         if demo:
             data['demoMode'] = True
@@ -176,11 +250,19 @@ def create_app(monitor=None, config=None):
             if not isinstance(payload, dict):
                 return jsonify(error='Expected object'), 400
             try:
-                return jsonify(monitor.command(name, payload, actor=session['user']['sub']))
+                if public and name == 'reset':
+                    monitor.reset_demo('visitor')
+                    return jsonify(monitor.snapshot())
+                return jsonify(monitor.command(name, payload, actor=(g.user if public else session['user'])['sub']))
             except (ValueError, TypeError) as error:
                 return jsonify(error=str(error)), getattr(error, 'status', 400)
             except Exception:
                 return jsonify(error='monitor_storage_error'), 500
+
+        @app.get('/config.js')
+        def frontend_config():
+            # 同源提供時 API 走相對路徑；Cloudflare Pages 版本由建置腳本寫入後端網址。
+            return Response("window.ARRAY_API_BASE = '';\n", mimetype='text/javascript')
 
         @app.get('/<asset>')
         def asset(asset):

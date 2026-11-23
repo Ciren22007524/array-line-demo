@@ -153,6 +153,25 @@
 - `tests/demo_mode.py`：綁定限制、非 loopback origin 拒絕、demo actor、CSRF／Origin、非 DEMO_MODE 時的 SSO 保護。
 - 原生 Java MES＋DEMO_MODE monitor 跑完 demo 情境；CI 對 `compose.demo.yaml` 實際啟動並執行同一腳本。
 
+## 線上公開展示（前後分離）
+
+**新增**
+- `PUBLIC_DEMO=1`：免登入、不使用 cookie 的公開展示模式，所有操作記錄為 `public-demo-visitor`。
+- 前端可由 `config.js` 指定後端 API 網址；`scripts/build_pages.py` 產生 Cloudflare Pages 的靜態檔與 CSP。
+- `cloudflare/public-demo`：Worker＋Container 設定，單一容器內執行 Java MES 與 Python monitor。
+- 「重置展示」指令與閒置自動重置。
+
+**設計考量**
+- CORS 只對設定的前端 origin 開放，POST 另檢查 Origin；不用 cookie，因此沒有 CSRF 可利用的登入狀態。
+- 指令依來源 IP 與全站各自限流；所有訪客共用一條產線，以重置取代多產線隔離，保持 monitor 單一產線的設計。
+- 容器每次啟動產生只在內部使用的 MES token，並關閉對外網路；容器閒置停止後資料自然清空。
+- 與本機 `DEMO_MODE`（只綁 loopback、有 session 與 CSRF token）分開，兩者不能同時啟用。
+
+**驗證**
+- `tests/public_demo.py`：設定檢查、CORS 白名單與 preflight、無 Set-Cookie、Origin 拒絕、限流、重置與閒置重置。
+- 原生 MES＋PUBLIC_DEMO 後端與另一個 origin 的前端：demo 情境腳本完成；Chromium 跨來源操作、無 cookie、無 console 錯誤。
+- CI 建置容器映像並以前後分離的 origin 跑完 demo 情境，另檢查 Worker 設定與 Pages 建置。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。
