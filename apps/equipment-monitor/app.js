@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 let names = ['入料', '搬送', '製程入口', '製程出口', '檢查', '出料'];
 let state = null, busy = false, connected = false, messageTimer;
 let loginSession = null;
+// 同源部署時為空字串；前後分離（Cloudflare Pages）時由 config.js 指定後端 API 網址。
+const API = String(window.ARRAY_API_BASE || '').replace(/\/$/, '');
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const time = seconds => seconds ? new Date(seconds * 1000).toLocaleTimeString('zh-TW', {hour12:false}) : '—';
 const fixed = value => Number(value).toFixed(1);
@@ -16,8 +18,8 @@ function notify(text, error=false) {
 }
 
 async function request(path, payload) {
-  const response = await fetch(path, {method:payload === undefined ? 'GET' : 'POST',
-    credentials:'same-origin',
+  const response = await fetch(API + path, {method:payload === undefined ? 'GET' : 'POST',
+    credentials:API ? 'omit' : 'same-origin',
     headers:payload === undefined ? {} : {'Content-Type':'application/json', 'X-CSRF-Token':loginSession?.csrfToken || ''},
     body:payload === undefined ? undefined : JSON.stringify(payload), signal:AbortSignal.timeout(10000)});
   const result = await response.json();
@@ -33,7 +35,7 @@ async function command(name, payload={}) {
   try {
     state = await request('/api/commands/' + name, payload);
     render();
-    notify(state.mes.error ? `已記錄操作；MES 待同步：${state.mes.error}` : ({new:'展示批次已建立',start:'已開始流片',pause:'已暫停',release:'已記錄複判並 release，請手動開始流片',settings:'展示門檻已儲存',fault:'模擬故障狀態已更新'}[name] || '操作完成'), !!state.mes.error);
+    notify(state.mes.error ? `已記錄操作；MES 待同步：${state.mes.error}` : ({reset:'展示已重置，可建立新批次',new:'展示批次已建立',start:'已開始流片',pause:'已暫停',release:'已記錄複判並 release，請手動開始流片',settings:'展示門檻已儲存',fault:'模擬故障狀態已更新'}[name] || '操作完成'), !!state.mes.error);
   } catch(error) { notify(error.message, true); }
   finally { busy = false; updateControls(); }
 }
@@ -150,12 +152,18 @@ async function initialize() {
     $('signed-in-user').title = [loginSession.user.email, loginSession.user.sub].filter(Boolean).join(' · ');
     if (loginSession.demoMode) {
       $('demo-banner').hidden = false;
-      document.querySelector('.demo-tag').textContent = 'DEMO MODE';
+      document.querySelector('.demo-tag').textContent = loginSession.publicDemo ? 'PUBLIC DEMO' : 'DEMO MODE';
       $('logout').hidden = true;
+    }
+    if (loginSession.publicDemo) {
+      const minutes = Math.round((loginSession.idleResetSeconds || 600) / 60);
+      $('demo-banner').textContent = `PUBLIC DEMO · 公開展示，免登入；所有訪客共用同一條模擬產線，${minutes} 分鐘沒有操作會自動重置。`;
+      $('demo-reset').hidden = false;
     }
     poll();
   } catch(error) { notify('登入服務暫時無法使用，請重新整理。', true); }
 }
+$('demo-reset').addEventListener('click', () => command('reset'));
 $('logout').addEventListener('click', async () => {
   try { await request('/auth/logout', {}); location.replace('/login'); }
   catch(error) { notify(error.message, true); }

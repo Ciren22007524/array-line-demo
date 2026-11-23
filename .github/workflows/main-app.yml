@@ -1,10 +1,10 @@
 name: Main app SSO
 on:
   pull_request:
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
   push:
     branches: [main]
-    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/mes/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read
 concurrency:
@@ -36,6 +36,7 @@ jobs:
       - run: python tests/python_sso_page.py
       - run: python tests/equipment_monitor.py
       - run: python tests/demo_mode.py
+      - run: python tests/public_demo.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py
       - run: python tests/persistence_mes.py
@@ -46,6 +47,18 @@ jobs:
           docker compose -f compose.demo.yaml up --build -d
           python tests/demo_scenario.py http://127.0.0.1:8082 || { docker compose -f compose.demo.yaml logs; exit 1; }
           docker compose -f compose.demo.yaml down -v
+      - name: Public demo container end-to-end (separated frontend origin)
+        run: |
+          docker build -t array-public-demo -f cloudflare/public-demo/Dockerfile .
+          docker run -d --name public-demo -p 127.0.0.1:8090:8080 \
+            -e APP_ORIGIN=https://array-demo-api.example.test -e PUBLIC_DEMO_ORIGINS=https://array-demo.example.test \
+            array-public-demo
+          python tests/demo_scenario.py http://127.0.0.1:8090 https://array-demo.example.test || { docker logs public-demo; exit 1; }
+          docker rm -f public-demo
+      - name: Validate public demo Worker and Pages build
+        run: |
+          python scripts/build_pages.py https://array-demo-api.example.test
+          cd cloudflare/public-demo && npm ci && npx wrangler deploy --dry-run --containers-rollout=none --outdir /tmp/public-demo-worker
       - name: Validate Tunnel Compose configurations
         env:
           APP_ORIGIN: https://array.example.test

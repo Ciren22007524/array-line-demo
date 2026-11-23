@@ -69,7 +69,24 @@ class Monitor:
         if self.state['run']:
             self.state['run']['running'] = False
         self.pending = []
+        self.last_command_at = self.clock()
         self.save()
+
+    def reset_demo(self, reason):
+        """公開展示用：清除產線狀態回到初始；事件履歷保留，MES 上的舊批次不再同步。"""
+        with self.lock:
+            self.state = {'settings': dict(DEFAULT_LIMITS), 'run': None, 'alarms': [],
+                          'mes': {'actual': None, 'desired': 'ACTIVE', 'error': None}}
+            self.event('DEMO_RESET', reason=reason)
+            self.last_command_at = self.clock()
+            self.save()
+
+    def reset_if_idle(self, idle_seconds):
+        with self.lock:
+            if self.state['run'] and self.clock() - self.last_command_at >= idle_seconds:
+                self.reset_demo('idle')
+                return True
+        return False
 
     def event(self, kind, **detail):
         self.pending.append((self.clock(), kind, json.dumps(detail, ensure_ascii=False)))
@@ -194,6 +211,7 @@ class Monitor:
             pending = list(self.pending)
             try:
                 self._command(name, payload)
+                self.last_command_at = self.clock()
                 if actor:
                     self.event('OPERATOR_COMMAND', command=name, actor=actor,
                                lotId=self.state['run']['lotId'] if self.state['run'] else None)
@@ -326,9 +344,13 @@ def main():
                            url_scheme=urlsplit(app.config['APP_ORIGIN']).scheme)
     stopping = threading.Event()
 
+    idle_reset = app.config['PUBLIC_DEMO_IDLE_RESET'] if app.config['PUBLIC_DEMO'] else None
+
     def loop():
         while not stopping.wait(2):
             try:
+                if idle_reset:
+                    monitor.reset_if_idle(idle_reset)
                 monitor.pulse()
             except Exception as error:
                 print('Monitor pulse failed:', type(error).__name__, file=sys.stderr)
@@ -336,6 +358,9 @@ def main():
     worker = threading.Thread(target=loop, daemon=True)
     worker.start()
     print(f'Equipment monitor: http://{args.host}:{args.port} (SIMULATION ONLY)', flush=True)
+    if app.config['PUBLIC_DEMO']:
+        print(f'*** PUBLIC DEMO: no login, shared simulated line, idle reset after {idle_reset}s; '
+              f'frontend origins {app.config["PUBLIC_DEMO_ORIGINS"]} ***', flush=True)
     if app.config['DEMO_MODE']:
         print(f'*** DEMO MODE: SSO disabled, operator actions recorded as demo-operator. Open {app.config["APP_ORIGIN"]} ***', flush=True)
     try:

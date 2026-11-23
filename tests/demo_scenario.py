@@ -1,7 +1,7 @@
 """以 HTTP 跑完 README 的 demo 情境：建立批次 → 流片 → S04 溫度超限 → FDC 要求 MES hold → 人工 release → 完成。
 
-只用標準函式庫，對 DEMO_MODE 的 monitor 執行：
-    python3 tests/demo_scenario.py [http://127.0.0.1:8082]
+只用標準函式庫，對 DEMO_MODE 或 PUBLIC_DEMO 的 monitor 執行：
+    python3 tests/demo_scenario.py [後端網址] [前端 origin，PUBLIC_DEMO 前後分離時使用]
 """
 from http.cookiejar import CookieJar
 import json
@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 BASE = sys.argv[1].rstrip('/') if len(sys.argv) > 1 else 'http://127.0.0.1:8082'
+ORIGIN = sys.argv[2].rstrip('/') if len(sys.argv) > 2 else BASE
 opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
 csrf = None
 
@@ -20,7 +21,7 @@ def call(path, payload=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode()
-        headers = {'Content-Type': 'application/json', 'Origin': BASE, 'X-CSRF-Token': csrf}
+        headers = {'Content-Type': 'application/json', 'Origin': ORIGIN, 'X-CSRF-Token': csrf}
     try:
         with opener.open(Request(BASE + path, data=data, headers=headers), timeout=10) as response:
             return json.loads(response.read() or b'{}')
@@ -54,8 +55,11 @@ def main():
     else:
         raise AssertionError(f'{BASE} did not become healthy')
     session = call('/api/auth/session')
-    assert session.get('demoMode'), 'monitor is not running in DEMO_MODE'
+    assert session.get('demoMode'), 'monitor is not running in DEMO_MODE or PUBLIC_DEMO'
     csrf = session['csrfToken']
+    if session.get('publicDemo'):
+        step('公開展示共用同一條產線：先重置')
+        call('/api/commands/reset', {})
 
     step('建立展示批次，MES 建立批次與片號')
     call('/api/commands/new', {})
@@ -74,8 +78,8 @@ def main():
     call('/api/commands/start', {})
     state = wait('lot COMPLETED', lambda s: s['mes']['actual'] == 'COMPLETED', timeout=240)
     actors = {e.get('actor') for e in state['events'] if e['kind'] == 'OPERATOR_COMMAND'}
-    assert actors == {'demo-operator'}, actors
-    step(f'三片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 demo-operator')
+    assert actors == {session['user']['sub']}, actors
+    step(f'三片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 {session["user"]["sub"]}')
 
 
 if __name__ == '__main__':

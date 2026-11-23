@@ -7,6 +7,9 @@
 !build/deps/sqlite-jdbc.jar
 !scripts/
 !scripts/fetch_deps.py
+!cloudflare/
+!cloudflare/public-demo/
+!cloudflare/public-demo/start.sh
 !services/fdc/
 !services/fdc/*.py
 !services/fdc/Dockerfile
