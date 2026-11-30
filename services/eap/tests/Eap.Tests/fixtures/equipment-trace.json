@@ -1,0 +1,1614 @@
+{
+ "lotId": "SIM-TRACE",
+ "tickSeconds": 2,
+ "scenarios": {
+  "normal": {
+   "faults": {},
+   "ticks": [
+    {
+     "tick": 1,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S01",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      0,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 2,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S01",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      1,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 3,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S02",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      2,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 4,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S01",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S02",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      3,
+      0,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 5,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S01",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S03",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      4,
+      1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 6,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S02",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S03",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      5,
+      2,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 7,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S01",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S02",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S04",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      6,
+      3,
+      0
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 8,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S01",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S03",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S04",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      7,
+      4,
+      1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 9,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S02",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S03",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S05",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      8,
+      5,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 10,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S02",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S04",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S05",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      9,
+      6,
+      3
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 11,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S03",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S04",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      10,
+      7,
+      4
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 12,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S03",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S05",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      11,
+      8,
+      5
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 13,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S04",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S05",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      9,
+      6
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 14,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S04",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      12,
+      10,
+      7
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 15,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S05",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      11,
+      8
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 16,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S05",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      9
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 17,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      10
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 18,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      11
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 19,
+     "fault": null,
+     "transitions": [],
+     "positions": [
+      12,
+      12,
+      12
+     ],
+     "completed": [
+      true,
+      true,
+      true
+     ]
+    }
+   ]
+  },
+  "jam_then_clear": {
+   "faults": {
+    "1": "jam",
+    "16": null
+   },
+   "ticks": [
+    {
+     "tick": 1,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S01",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      0,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 2,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S01",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      1,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 3,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S02",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      2,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 4,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S01",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S02",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      3,
+      0,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 5,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S01",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S03",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      4,
+      1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 6,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S02",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      4,
+      2,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 7,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S01",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S02",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      4,
+      3,
+      0
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 8,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S01",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      4,
+      3,
+      1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 9,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S02",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 10,
+     "fault": "jam",
+     "transitions": [],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 11,
+     "fault": "jam",
+     "transitions": [],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 12,
+     "fault": "jam",
+     "transitions": [],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 13,
+     "fault": "jam",
+     "transitions": [],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 14,
+     "fault": "jam",
+     "transitions": [],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 15,
+     "fault": "jam",
+     "transitions": [],
+     "positions": [
+      4,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 16,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S03",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      5,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 17,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S03",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S04",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      6,
+      4,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 18,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S02",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S03",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S04",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      7,
+      5,
+      3
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 19,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S03",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S04",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S05",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      8,
+      6,
+      4
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 20,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S03",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S04",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S05",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      9,
+      7,
+      5
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 21,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S04",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S05",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      10,
+      8,
+      6
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 22,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S04",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S05",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      11,
+      9,
+      7
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 23,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S05",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      12,
+      10,
+      8
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 24,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S05",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      11,
+      9
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 25,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      10
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 26,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      11
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 27,
+     "fault": null,
+     "transitions": [],
+     "positions": [
+      12,
+      12,
+      12
+     ],
+     "completed": [
+      true,
+      true,
+      true
+     ]
+    }
+   ]
+  },
+  "jam_from_start_of_s03": {
+   "faults": {
+    "6": "jam",
+    "9": null
+   },
+   "ticks": [
+    {
+     "tick": 1,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S01",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      0,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 2,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S01",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      1,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 3,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S02",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      2,
+      -1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 4,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S01",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S02",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      3,
+      0,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 5,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S01",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S03",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      4,
+      1,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 6,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S02",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      4,
+      2,
+      -1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 7,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S01",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S02",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      4,
+      3,
+      0
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 8,
+     "fault": "jam",
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S01",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      4,
+      3,
+      1
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 9,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S02",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S03",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      5,
+      3,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 10,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S03",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S04",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      6,
+      4,
+      2
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 11,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S02",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S03",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S04",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      7,
+      5,
+      3
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 12,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S03",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S04",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S05",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      8,
+      6,
+      4
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 13,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S03",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S04",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S05",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      9,
+      7,
+      5
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 14,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S04",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S05",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      10,
+      8,
+      6
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 15,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S04",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S05",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-01",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      11,
+      9,
+      7
+     ],
+     "completed": [
+      false,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 16,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S05",
+       "edge": "ON"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      12,
+      10,
+      8
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 17,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S05",
+       "edge": "OFF"
+      },
+      {
+       "waferId": "SIM-TRACE-02",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      11,
+      9
+     ],
+     "completed": [
+      true,
+      false,
+      false
+     ]
+    },
+    {
+     "tick": 18,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S06",
+       "edge": "ON"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      10
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 19,
+     "fault": null,
+     "transitions": [
+      {
+       "waferId": "SIM-TRACE-03",
+       "sensorId": "S06",
+       "edge": "OFF"
+      }
+     ],
+     "positions": [
+      12,
+      12,
+      11
+     ],
+     "completed": [
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "tick": 20,
+     "fault": null,
+     "transitions": [],
+     "positions": [
+      12,
+      12,
+      12
+     ],
+     "completed": [
+      true,
+      true,
+      true
+     ]
+    }
+   ]
+  }
+ }
+}
