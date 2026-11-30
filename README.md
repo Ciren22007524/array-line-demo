@@ -1,6 +1,7 @@
 # array-line-demo
 
-以軟體模擬 TFT Array 產線：**機台 sensor 事件 → FDC 異常判斷 → MES 自動 hold → 人工複判 release** 的異常處理閉環。
+以軟體模擬 TFT Array 產線：**模擬機台 ⇄ SECS/GEM ⇄ EAP → FDC → MES** 的異常處理閉環。
+機台事件經 EAP 轉成標準事件，FDC 判定異常後自動要求 MES hold，人工複判後 release。
 
 所有機台、片號、配方與量測都是展示資料，不連接真實設備。
 
@@ -8,23 +9,36 @@
 
 ```mermaid
 flowchart LR
-  subgraph MON["services/fdc monitor（Python／Flask）"]
-    SIM["機台模擬器<br/>simulator/equipment.py<br/>6 sensor · 3 片"]
+  subgraph EQ["services/eap · Equipment.Simulator（C#）"]
+    SIM["模擬曝光機 ARRAY-DEMO-01<br/>HSMS Passive :5000"]
+    CTRL["展示用故障注入<br/>HTTP :8084"]
+  end
+  subgraph EAPH["services/eap · Eap.Host（C#）"]
+    HOST["HSMS Active<br/>交握 · 心跳 · 重連"]
+    RMS["RMS 配方檢查"]
+    API["指令 HTTP :8085"]
+  end
+  BROKER[("MQTT broker")]
+  subgraph MON["services/fdc · monitor（Python）"]
+    SRC["EAP 事件來源<br/>去重 · 序號檢查"]
     FDC["FDC 規則<br/>rules.py"]
     SYNC["MES 同步<br/>目標狀態先持久化"]
-    DB[("monitor SQLite<br/>狀態 · 事件 · 待同步")]
   end
-  UI["監控畫面<br/>apps/equipment-monitor"]
+  UI["監控畫面"]
   MES["MES（Java 25）<br/>services/mes"]
-  MDB[("MES SQLite<br/>批次 · 片號 · 履歷")]
 
-  SIM -- "sensor ON/OFF · 量測" --> FDC
-  FDC -- "alarm → 要求 hold" --> SYNC
-  SYNC -- "HTTP：建批 / hold / release / 過站" --> MES
-  MES --- MDB
-  SYNC --- DB
-  UI <-- "同源 API（CSRF／Origin）" --> MON
+  SIM <-- "SECS-II / HSMS" --> HOST
+  HOST -- "JSON 事件" --> BROKER --> SRC --> FDC --> SYNC
+  SYNC -- "建批 / hold / release / 過站" --> MES
+  UI <--> MON
+  MON -- "開始 / 暫停" --> API --> RMS --> HOST
+  MON -. "展示故障" .-> CTRL
 ```
+
+monitor 有兩種資料來源：預設 `EQUIPMENT_SOURCE=simulator` 使用內建的 Python 模擬器（只需 monitor 與 MES）；
+`EQUIPMENT_SOURCE=eap` 改由 C# 模擬機台經 SECS/GEM 與 EAP 送來的事件推進。FDC 規則與 MES 同步在兩種模式下相同。
+
+![Demo：量測超限 → FDC hold → 人工 release → 完成](docs/demo.gif)
 
 ![流片監控畫面](docs/equipment-monitor.png)
 
@@ -45,17 +59,24 @@ flowchart LR
 
 ## 快速開始
 
-需要 Docker Engine 與 Compose v2，不需要 `.env`、SSO、Java 或 Python：
+需要 Docker Engine 與 Compose v2，不需要 `.env`、SSO、Java、.NET 或 Python：
 
 ```sh
 git clone https://github.com/Ciren22007524/array-line-demo.git && cd array-line-demo
 docker compose -f compose.demo.yaml up --build
 ```
 
-開啟 **http://127.0.0.1:8082**，畫面上方會標示 DEMO MODE。停止用 `Ctrl+C`；清除展示資料用
-`docker compose -f compose.demo.yaml down -v`。
+開啟 **http://127.0.0.1:8082**，畫面上方會標示 DEMO MODE。這會啟動整套系統：MES、MQTT broker、C# 模擬機台、C# EAP 與 monitor（`EQUIPMENT_SOURCE=eap`）。
+停止用 `Ctrl+C`；清除展示資料用 `docker compose -f compose.demo.yaml down -v`。
+改用內建的 Python 模擬器：`EQUIPMENT_SOURCE=simulator docker compose -f compose.demo.yaml up --build`。
 
-另開一個終端機執行 `python3 tests/demo_scenario.py`，可自動跑完上面的 demo 情境。
+另開一個終端機執行下列指令，可自動跑完三個 demo 情境（需要 Python 3）：
+
+```sh
+python3 tests/demo_scenario.py --scenario measurement   # 量測超限 → hold → release
+python3 tests/demo_scenario.py --scenario disconnect    # 機台斷線 → stale hold → 自動重連 → release
+python3 tests/demo_scenario.py --scenario recipe        # 配方遭竄改 → RMS 擋下 → release
+```
 
 DEMO MODE 不經 SSO，人工操作記錄為 `demo-operator`，只綁本機 loopback；CSRF 與 Origin 檢查維持不變。
 
@@ -74,6 +95,55 @@ DEMO MODE 不經 SSO，人工操作記錄為 `demo-operator`，只綁本機 loop
 - **不自動放行外部 hold**：MES 上由其他來源造成的 hold，monitor 不會自動 release。
 - **MES 交易一致性**：過站、hold、履歷在同一個 SQLite 交易中完成；寫入鎖逾時回 503，不會留下半套資料。
 - **身分不可偽造**：操作者取自伺服器端 session，瀏覽器送來的 `actor` 欄位會被忽略。
+
+## SECS/GEM 訊息流程
+
+```mermaid
+sequenceDiagram
+  participant M as 模擬機台
+  participant E as EAP
+  participant F as monitor／FDC
+  participant S as MES
+  E->>M: S1F13 建立通訊
+  M-->>E: S1F14 COMMACK=0
+  E->>M: S1F17 要求 Online
+  M-->>E: S1F18 ONLACK=0
+  E->>M: S1F3 讀取狀態變數
+  M-->>E: S1F4
+  E->>M: S2F33 定義報告 / S2F35 連結事件 / S2F37 啟用事件
+  M-->>E: S2F34 / S2F36 / S2F38 ACK=0
+  F->>S: 建立批次
+  F->>E: POST /commands/start
+  E->>M: S7F19 配方清單 / S7F5 下載配方
+  M-->>E: S7F20 / S7F6
+  Note over E: SHA-256 與 golden 比對（RMS）
+  E->>M: S2F41 START
+  M-->>E: S2F42 HCACK=0
+  loop 每片經過 S01–S06
+    M->>E: S6F11 CEID 100/101（sensor ON/OFF）
+    E-->>M: S6F12
+    E->>F: MQTT SENSOR 事件
+  end
+  M->>E: S6F11 CEID 300（S04 量測 38.0）
+  E->>F: MQTT MEASUREMENT 事件
+  Note over F: FDC 判定 MEASUREMENT_LIMIT
+  F->>S: hold
+  F->>E: POST /commands/pause
+  E->>M: S2F41 PAUSE
+```
+
+## EAP 設計重點
+
+- **斷線重連**：連線失敗、心跳連續失敗或交握失敗時，丟棄整條 HSMS 連線，以 1、2、4… 秒（上限 30 秒）退避後重建，並從 S1F13 重新完整交握。
+- **兩層心跳**：HSMS Linktest 確認連線層；每 2 秒 S1F1 確認機台應用程式仍在回應。
+- **動態事件報告**：報告內容由 EAP 定義、連線後以 S2F33／S2F35／S2F37 下載，機台端不寫死；新增欄位只改 EAP。
+- **去重與序號**：事件帶 `eventId` 與 `epoch`＋`seq`；monitor 丟棄重複事件、忽略倒退序號，epoch 改變即知 EAP 重新啟動。
+- **事件與指令分流**：事件走 MQTT（一對多、QoS 1、retained 狀態與 Last Will）；指令走 HTTP（需要同步取得 HCACK 才能回覆操作人員）。
+- **FDC 不放在 EAP**：EAP 只負責通訊與翻譯；量測是否超限、要不要 hold 由 monitor 決定，換機台協定不影響 FDC，調整 FDC 規則也不必動 EAP。
+- **開工前 RMS**：S7F19 確認配方存在、S7F5 下載內容比對 golden SHA-256，不通過就不送 START。
+- **斷線期間的事件**：機台把事件暫存，EAP 重連並重新啟用事件後依序補送，批次狀態不因斷線而錯亂。
+
+細節見 [EAP 與模擬機台](services/eap/README.md) 與 [EAP 事件契約](contracts/eap-events.md)。
 
 ## 服務邊界
 

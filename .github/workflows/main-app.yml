@@ -43,10 +43,17 @@ jobs:
       - run: python tests/persistence_mes.py
       - run: docker build -t array-demo-ci -f services/fdc/Dockerfile .
       - run: python tests/docker_demo.py
-      - name: Demo compose end-to-end (no .env, no SSO)
+      - name: Demo compose end-to-end, EAP mode (no .env, no SSO)
         run: |
           docker compose -f compose.demo.yaml up --build -d
-          python tests/demo_scenario.py http://127.0.0.1:8082 || { docker compose -f compose.demo.yaml logs; exit 1; }
+          for scenario in measurement disconnect recipe; do
+            python tests/demo_scenario.py --scenario $scenario || { docker compose -f compose.demo.yaml logs; exit 1; }
+          done
+          docker compose -f compose.demo.yaml down -v
+      - name: Demo compose end-to-end, simulator mode
+        run: |
+          EQUIPMENT_SOURCE=simulator docker compose -f compose.demo.yaml up -d
+          python tests/demo_scenario.py --scenario measurement || { docker compose -f compose.demo.yaml logs; exit 1; }
           docker compose -f compose.demo.yaml down -v
       - name: Public demo container end-to-end (separated frontend origin)
         run: |
