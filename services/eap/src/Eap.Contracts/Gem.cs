@@ -20,9 +20,52 @@ public static class Svid
     public const uint CurrentPpid = 1003;
     public const uint StageTemperature = 1004;
     public const uint LotId = 1005;
+    /// <summary>GEM Clock，格式 YYYYMMDDhhmmsscc（16 字元）。</summary>
+    public const uint Clock = 1006;
 
     /// <summary>S1F3 帶空清單時回報的全部 SVID，順序固定。</summary>
     public static readonly uint[] All = [ControlState, ProcessState, CurrentPpid, StageTemperature, LotId];
+}
+
+/// <summary>事件資料變數（DVVAL），只在對應事件發生時有值。</summary>
+public static class Dvid
+{
+    public const uint WaferId = 2001;
+    public const uint SensorId = 2002;
+    public const uint MeasurementValue = 2003;
+    public const uint MeasurementUnit = 2004;
+}
+
+/// <summary>集合事件 ID（S6F11）。</summary>
+public static class Ceid
+{
+    public const uint WaferArrived = 100;
+    public const uint WaferDeparted = 101;
+    public const uint ProcessStarted = 200;
+    public const uint ProcessCompleted = 201;
+    public const uint MeasurementCollected = 300;
+    public const uint ProcessStateChanged = 400;
+
+    public static readonly uint[] All = [WaferArrived, WaferDeparted, ProcessStarted, ProcessCompleted, MeasurementCollected, ProcessStateChanged];
+}
+
+/// <summary>警報 ID（S5F1）。量測超限由 FDC 判斷，不是機台警報。</summary>
+public static class Alid
+{
+    public const uint WaferJam = 1;
+    public const uint StageTempSensorFail = 2;
+
+    public static readonly IReadOnlyDictionary<uint, string> Text = new Dictionary<uint, string>
+    {
+        [WaferJam] = "WAFER_JAM",
+        [StageTempSensorFail] = "STAGE_TEMP_SENSOR_FAIL",
+    };
+}
+
+/// <summary>S2F34 DRACK、S2F36 LRACK、S2F38 ERACK、S5F2／S5F4 ACKC5、S6F12 ACKC6 共用的「接受」值。</summary>
+public static class Ack
+{
+    public const byte Accepted = 0;
 }
 
 /// <summary>SVID 1001，數值沿用 GEM 控制狀態編號。</summary>

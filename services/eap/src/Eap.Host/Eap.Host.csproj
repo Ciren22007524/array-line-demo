@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Eap.Contracts/Eap.Contracts.csproj" />
+    <PackageReference Include="MQTTnet" />
   </ItemGroup>
 </Project>

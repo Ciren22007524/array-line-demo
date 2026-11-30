@@ -37,6 +37,7 @@ jobs:
       - run: python tests/equipment_monitor.py
       - run: python tests/demo_mode.py
       - run: python tests/public_demo.py
+      - run: python tests/eap_mode.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py
       - run: python tests/persistence_mes.py

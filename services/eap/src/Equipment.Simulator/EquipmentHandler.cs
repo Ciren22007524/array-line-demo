@@ -7,6 +7,9 @@ namespace Equipment.Simulator;
 /// <summary>機台目前狀態；只描述機台自己知道的事，不包含 FDC 門檻或 MES 資訊。</summary>
 public sealed class EquipmentState
 {
+    /// <summary>HSMS 收訊與加工 tick 在不同執行緒，修改狀態一律持有此鎖。</summary>
+    public Lock Sync { get; } = new();
+
     /// <summary>GEM 通訊狀態：收到 S1F13 並回 COMMACK=0 後才為 true，斷線即重設。</summary>
     public bool Communicating { get; set; }
     public ControlState ControlState { get; set; } = ControlState.EquipmentOffline;
@@ -15,6 +18,19 @@ public sealed class EquipmentState
     public string LotId { get; set; } = "";
     /// <summary>展示用載台溫度（°C），不代表任何真實製程參數。</summary>
     public float StageTemperature { get; set; } = 23.5f;
+    /// <summary>機台時鐘；測試可替換。</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+    /// <summary>Host 以 S2F33 定義的報告：RPTID → VID 清單。機台端不寫死任何報告。</summary>
+    public Dictionary<uint, uint[]> Reports { get; } = [];
+    /// <summary>Host 以 S2F35 連結的事件：CEID → RPTID 清單。</summary>
+    public Dictionary<uint, uint[]> Links { get; } = [];
+    /// <summary>Host 以 S2F37 啟用的事件。</summary>
+    public HashSet<uint> EnabledEvents { get; } = [];
+    /// <summary>Host 以 S5F3 啟用回報的警報。</summary>
+    public HashSet<uint> EnabledAlarms { get; } = [];
+    /// <summary>目前發生中的警報。</summary>
+    public HashSet<uint> ActiveAlarms { get; } = [];
 }
 
 /// <summary>處理結果：Reply 為直接回覆的次要訊息；S9 為另外送出的 S9Fx 錯誤通知。</summary>
@@ -22,30 +38,45 @@ public sealed record HandlerResult(SecsMessage? Reply, SecsMessage? S9, string O
 
 /// <summary>
 /// 機台端的訊息處理，與 socket 分離以便單元測試。
-/// 支援 S1F1、S1F3、S1F13、S1F17；未建立通訊前除 S1F13 外一律回 SxF0；
+/// 支援 S1F1／F3／F13／F17、S2F33／F35／F37、S5F3／F5；未建立通訊前除 S1F13 外一律回 SxF0；
 /// 不認得的 stream 送 S9F3、不認得的 function 送 S9F5。
 /// </summary>
 public sealed class EquipmentHandler(EquipmentState state)
 {
+    private static readonly Dictionary<byte, byte[]> Supported = new()
+    {
+        [1] = [1, 3, 13, 17],
+        [2] = [33, 35, 37],
+        [5] = [3, 5],
+    };
+
+    /// <summary>機台認得的變數：狀態變數與事件資料變數。</summary>
+    public static readonly HashSet<uint> KnownVariables =
+        [.. Svid.All, Svid.Clock, Dvid.WaferId, Dvid.SensorId, Dvid.MeasurementValue, Dvid.MeasurementUnit];
+
     public EquipmentState State { get; } = state;
 
     public HandlerResult Handle(SecsMessage primary, int systemBytes, ushort deviceId)
     {
-        var known = primary.S == 1 && primary.F is 1 or 3 or 13 or 17;
-        if (primary.S != 1)
+        if (!Supported.TryGetValue(primary.S, out var functions))
             return new(null, S9(3, primary, systemBytes, deviceId), "S9F3 unrecognized stream");
-        if (!known)
+        if (!functions.Contains(primary.F))
             return new(null, S9(5, primary, systemBytes, deviceId), "S9F5 unrecognized function");
-        if (!State.Communicating && primary.F != 13)
+        if (!State.Communicating && !(primary.S == 1 && primary.F == 13))
             return new(primary.ReplyExpected ? new SecsMessage(primary.S, 0, false) { Name = "Abort" } : null, null,
                 "SxF0 communication not established");
 
-        return primary.F switch
+        return (primary.S, primary.F) switch
         {
-            1 => new(new SecsMessage(1, 2, false) { Name = "OnLineData", SecsItem = L(A(EquipmentInfo.ModelName), A(EquipmentInfo.SoftwareRevision)) }, null, "S1F2"),
-            3 => new(StatusData(primary), null, "S1F4"),
-            13 => EstablishCommunication(),
-            _ => RequestOnline(),
+            (1, 1) => new(new SecsMessage(1, 2, false) { Name = "OnLineData", SecsItem = L(A(EquipmentInfo.ModelName), A(EquipmentInfo.SoftwareRevision)) }, null, "S1F2"),
+            (1, 3) => new(StatusData(primary), null, "S1F4"),
+            (1, 13) => EstablishCommunication(),
+            (1, 17) => RequestOnline(),
+            (2, 33) => DefineReports(primary),
+            (2, 35) => LinkEvents(primary),
+            (2, 37) => EnableEvents(primary),
+            (5, 3) => EnableAlarms(primary),
+            _ => ListAlarms(primary),
         };
     }
 
@@ -72,18 +103,165 @@ public sealed class EquipmentHandler(EquipmentState state)
         var requested = request.SecsItem is { Format: SecsFormat.List, Count: > 0 } list
             ? list.Items.Select(item => item.FirstValue<uint>()).ToArray()
             : Svid.All;
-        return new SecsMessage(1, 4, false) { Name = "SelectedEquipmentStatusData", SecsItem = L(requested.Select(Value)) };
+        return new SecsMessage(1, 4, false) { Name = "SelectedEquipmentStatusData", SecsItem = L(requested.Select(id => Value(id))) };
     }
 
-    public Item Value(uint svid) => svid switch
+    /// <summary>變數目前的值；事件資料變數由呼叫端在事件發生時提供。</summary>
+    public Item Value(uint vid, IReadOnlyDictionary<uint, Item>? data = null) => vid switch
     {
         Svid.ControlState => U1((byte)State.ControlState),
         Svid.ProcessState => U1((byte)State.ProcessState),
         Svid.CurrentPpid => A(State.CurrentPpid),
         Svid.StageTemperature => F4(State.StageTemperature),
         Svid.LotId => A(State.LotId),
+        Svid.Clock => A(State.Clock().ToString("yyyyMMddHHmmssff")),
+        _ when data is not null && data.TryGetValue(vid, out var item) => item,
         _ => L(),
     };
+
+    /// <summary>
+    /// S2F33 <L DATAID <L <L RPTID <L VID...>>...>>。
+    /// 報告清單為空時刪除全部報告與連結；某個 RPTID 的 VID 清單為空時刪除該報告。
+    /// DRACK：0 接受、2 格式錯誤、3 RPTID 已定義、4 VID 不存在。整筆檢查通過才套用。
+    /// </summary>
+    private HandlerResult DefineReports(SecsMessage message)
+    {
+        if (message.SecsItem is not { Format: SecsFormat.List, Count: 2 } body || body[1].Format != SecsFormat.List)
+            return Ack(2, 34, "DefineReportAcknowledge", 2, "S2F34 DRACK=2 invalid format");
+        var reports = body[1].Items;
+        if (reports.Length == 0)
+        {
+            State.Reports.Clear();
+            State.Links.Clear();
+            State.EnabledEvents.Clear();
+            return Ack(2, 34, "DefineReportAcknowledge", global::Eap.Contracts.Ack.Accepted, "S2F34 DRACK=0 deleted all reports");
+        }
+        var parsed = new List<(uint Rptid, uint[] Vids)>();
+        foreach (var report in reports)
+        {
+            if (report is not { Format: SecsFormat.List, Count: 2 })
+                return Ack(2, 34, "DefineReportAcknowledge", 2, "S2F34 DRACK=2 invalid format");
+            var rptid = report[0].FirstValue<uint>();
+            var vids = report[1].Items.Select(item => item.FirstValue<uint>()).ToArray();
+            if (vids.Length > 0 && State.Reports.ContainsKey(rptid))
+                return Ack(2, 34, "DefineReportAcknowledge", 3, $"S2F34 DRACK=3 RPTID {rptid} already defined");
+            if (vids.FirstOrDefault(vid => !KnownVariables.Contains(vid)) is var unknown and not 0)
+                return Ack(2, 34, "DefineReportAcknowledge", 4, $"S2F34 DRACK=4 unknown VID {unknown}");
+            parsed.Add((rptid, vids));
+        }
+        foreach (var (rptid, vids) in parsed)
+        {
+            if (vids.Length == 0)
+            {
+                State.Reports.Remove(rptid);
+                foreach (var ceid in State.Links.Keys.ToArray())
+                    State.Links[ceid] = State.Links[ceid].Where(id => id != rptid).ToArray();
+            }
+            else
+            {
+                State.Reports[rptid] = vids;
+            }
+        }
+        return Ack(2, 34, "DefineReportAcknowledge", global::Eap.Contracts.Ack.Accepted, $"S2F34 DRACK=0 reports {string.Join(',', parsed.Select(p => p.Rptid))}");
+    }
+
+    /// <summary>
+    /// S2F35 <L DATAID <L <L CEID <L RPTID...>>...>>。
+    /// LRACK：0 接受、2 格式錯誤、3 CEID 已連結、4 CEID 不存在、5 RPTID 未定義。RPTID 清單為空時解除該事件的連結。
+    /// </summary>
+    private HandlerResult LinkEvents(SecsMessage message)
+    {
+        if (message.SecsItem is not { Format: SecsFormat.List, Count: 2 } body || body[1].Format != SecsFormat.List)
+            return Ack(2, 36, "LinkEventReportAcknowledge", 2, "S2F36 LRACK=2 invalid format");
+        var parsed = new List<(uint Ceid, uint[] Rptids)>();
+        foreach (var link in body[1].Items)
+        {
+            if (link is not { Format: SecsFormat.List, Count: 2 })
+                return Ack(2, 36, "LinkEventReportAcknowledge", 2, "S2F36 LRACK=2 invalid format");
+            var ceid = link[0].FirstValue<uint>();
+            var rptids = link[1].Items.Select(item => item.FirstValue<uint>()).ToArray();
+            if (!Ceid.All.Contains(ceid))
+                return Ack(2, 36, "LinkEventReportAcknowledge", 4, $"S2F36 LRACK=4 unknown CEID {ceid}");
+            if (rptids.Length > 0 && State.Links.TryGetValue(ceid, out var existing) && existing.Length > 0)
+                return Ack(2, 36, "LinkEventReportAcknowledge", 3, $"S2F36 LRACK=3 CEID {ceid} already linked");
+            if (rptids.FirstOrDefault(id => !State.Reports.ContainsKey(id)) is var missing and not 0)
+                return Ack(2, 36, "LinkEventReportAcknowledge", 5, $"S2F36 LRACK=5 RPTID {missing} not defined");
+            parsed.Add((ceid, rptids));
+        }
+        foreach (var (ceid, rptids) in parsed)
+            State.Links[ceid] = rptids;
+        return Ack(2, 36, "LinkEventReportAcknowledge", global::Eap.Contracts.Ack.Accepted, $"S2F36 LRACK=0 events {string.Join(',', parsed.Select(p => p.Ceid))}");
+    }
+
+    /// <summary>S2F37 <L CEED <L CEID...>>；CEID 清單為空代表全部事件。ERACK：0 接受、1 有 CEID 不存在。</summary>
+    private HandlerResult EnableEvents(SecsMessage message)
+    {
+        if (message.SecsItem is not { Format: SecsFormat.List, Count: 2 } body || body[0].Format != SecsFormat.Boolean)
+            return Ack(2, 38, "EnableDisableEventReportAcknowledge", 1, "S2F38 ERACK=1 invalid format");
+        var enable = body[0].FirstValue<bool>();
+        var ceids = body[1].Count == 0 ? Ceid.All : body[1].Items.Select(item => item.FirstValue<uint>()).ToArray();
+        if (ceids.FirstOrDefault(id => !Ceid.All.Contains(id)) is var unknown and not 0)
+            return Ack(2, 38, "EnableDisableEventReportAcknowledge", 1, $"S2F38 ERACK=1 unknown CEID {unknown}");
+        foreach (var ceid in ceids)
+            if (enable) State.EnabledEvents.Add(ceid); else State.EnabledEvents.Remove(ceid);
+        return Ack(2, 38, "EnableDisableEventReportAcknowledge", global::Eap.Contracts.Ack.Accepted, $"S2F38 ERACK=0 {(enable ? "enabled" : "disabled")} {ceids.Length}");
+    }
+
+    /// <summary>S5F3 <L ALED ALID>；ALED bit 8 為 1 表示啟用，ALID 為零長度代表全部警報。</summary>
+    private HandlerResult EnableAlarms(SecsMessage message)
+    {
+        if (message.SecsItem is not { Format: SecsFormat.List, Count: 2 } body)
+            return Ack(5, 4, "EnableDisableAlarmAcknowledge", 1, "S5F4 ACKC5=1 invalid format");
+        var enable = (body[0].FirstValue<byte>() & 0x80) != 0;
+        var alids = body[1].Count == 0 ? Alid.Text.Keys.ToArray() : [body[1].FirstValue<uint>()];
+        if (alids.Any(id => !Alid.Text.ContainsKey(id)))
+            return Ack(5, 4, "EnableDisableAlarmAcknowledge", 1, "S5F4 ACKC5=1 unknown ALID");
+        foreach (var alid in alids)
+            if (enable) State.EnabledAlarms.Add(alid); else State.EnabledAlarms.Remove(alid);
+        return Ack(5, 4, "EnableDisableAlarmAcknowledge", global::Eap.Contracts.Ack.Accepted, $"S5F4 ACKC5=0 {(enable ? "enabled" : "disabled")} {alids.Length}");
+    }
+
+    /// <summary>S5F5 <U4 ALID...>；零長度代表全部。S5F6 每筆回 <L ALCD ALID ALTX>。</summary>
+    private HandlerResult ListAlarms(SecsMessage message)
+    {
+        var alids = message.SecsItem is { Count: > 0 } item && item.Format == SecsFormat.U4
+            ? item.GetMemory<uint>().ToArray()
+            : Alid.Text.Keys.ToArray();
+        var rows = alids.Where(Alid.Text.ContainsKey)
+            .Select(alid => L(B(AlarmCode(alid, State.ActiveAlarms.Contains(alid))), U4(alid), A(Alid.Text[alid])));
+        return new(new SecsMessage(5, 6, false) { Name = "ListAlarmData", SecsItem = L(rows) }, null, "S5F6");
+    }
+
+    /// <summary>ALCD：bit 8 為 1 表示警報發生；低位元為類別，這裡固定 4（Equipment safety 以外的一般警示）。</summary>
+    public static byte AlarmCode(uint alid, bool set) => (byte)((set ? 0x80 : 0) | 0x04);
+
+    /// <summary>事件已啟用且有連結報告時產生 S6F11；否則回 null（不送）。</summary>
+    public SecsMessage? EventReport(uint ceid, IReadOnlyDictionary<uint, Item>? data = null)
+    {
+        if (!State.EnabledEvents.Contains(ceid) || !State.Links.TryGetValue(ceid, out var rptids))
+            return null;
+        return new SecsMessage(6, 11, true)
+        {
+            Name = "EventReportSend",
+            SecsItem = L(U4(0), U4(ceid), L(rptids.Where(State.Reports.ContainsKey)
+                .Select(rptid => L(U4(rptid), L(State.Reports[rptid].Select(vid => Value(vid, data))))))),
+        };
+    }
+
+    /// <summary>警報已啟用回報時產生 S5F1 <L ALCD ALID ALTX>；否則回 null。</summary>
+    public SecsMessage? AlarmReport(uint alid, bool set)
+    {
+        if (!State.EnabledAlarms.Contains(alid))
+            return null;
+        return new SecsMessage(5, 1, true)
+        {
+            Name = "AlarmReportSend",
+            SecsItem = L(B(AlarmCode(alid, set)), U4(alid), A(Alid.Text[alid])),
+        };
+    }
+
+    private static HandlerResult Ack(byte stream, byte function, string name, byte code, string outcome) =>
+        new(new SecsMessage(stream, function, false) { Name = name, SecsItem = B(code) }, null, outcome);
 
     /// <summary>S9Fx 帶回原訊息的 10 bytes 標頭（MHEAD），host 依其中的 SystemBytes 對應原交易。</summary>
     public static SecsMessage S9(byte function, SecsMessage primary, int systemBytes, ushort deviceId)

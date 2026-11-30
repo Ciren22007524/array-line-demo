@@ -191,6 +191,28 @@
 - `dotnet test`：Python 對照（逐 tick）、訊息處理、完整交握與心跳、S9F3／S9F5、機台重啟後自動重連、指數退避、T3 逾時。
 - `scripts/export_equipment_trace.py --check` 確認對照資料與 Python 模擬器一致；新增 `.github/workflows/eap.yml`。
 
+## EAP 事件報告、警報與 MQTT
+
+**新增**
+- 機台端支援 GEM 動態事件報告：S2F33 定義報告、S2F35 連結事件、S2F37 啟用事件，以及 S5F3／S5F5 警報設定與查詢。
+- 機台加工時送出 S6F11（CEID 100／101 sensor、200／201 開工與完工、300 量測、400 製程狀態）與 S5F1（WAFER_JAM 設定／解除）。
+- EAP 每次交握後重新下載報告定義，把 S6F11／S5F1 轉成 JSON，以 MQTT 發布到 `array/{equipmentId}/events`；
+  `status` topic 為 retained，並以 Last Will 表示 EAP 異常離線。
+- monitor 新增 `EQUIPMENT_SOURCE=eap`：訂閱 MQTT，去重、檢查序號後推進產線；預設仍為內建模擬器。
+- 事件契約 [contracts/eap-events.md](../contracts/eap-events.md)。
+
+**設計考量**
+- 報告內容由 EAP 定義、連線後下載，機台端不寫死報告；新增欄位只需改 EAP。
+- 序號採 epoch＋seq：EAP 每次啟動換 epoch，monitor 能辨識重啟，EAP 不需保存磁碟狀態。
+- EAP 不做 FDC 判斷；量測超限仍由 monitor 的 `rules.py` 決定，機台警報則轉成 `EQUIPMENT_ALARM` 要求 hold。
+- 機台在 hold 期間跑完時，monitor 等人工 release 後才完成批次，不以完成覆蓋 hold。
+- MQTT 發布在 broker 斷線時暫存並補送；正常結束時先送完佇列再發布 OFFLINE。
+
+**驗證**
+- `dotnet test`：事件設定與 E5 錯誤碼、完整批次事件序列、卡片警報、EAP 轉換，以及經 in-process MQTT broker 的端到端事件順序與 retained 狀態。
+- `tests/eap_mode.py`：以 Python 模擬器產生相同事件序列驅動 monitor，位置逐 tick 一致；超限 hold、hold 中完成、去重、序號倒退、EAP 重啟、斷線 stale、機台警報。
+- 實際以 mosquitto 串起 C# 機台、C# EAP 與 Python 訂閱端，一批 65 筆事件全部接收，無拒絕與跳號。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。
