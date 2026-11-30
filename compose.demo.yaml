@@ -1,0 +1,44 @@
+# 本機展示：不需 .env、SSO 或 TLS。啟動：docker compose -f compose.demo.yaml up --build
+# 開啟 http://127.0.0.1:8082（只發布到本機 loopback）。停止：Ctrl+C 或 docker compose -f compose.demo.yaml down
+# 下方 service token 是公開的展示值，只供 MES 與 monitor 在 compose 內部網路互相驗證，不可用於其他環境。
+x-demo-token: &demo-token demo-only-service-token-not-a-secret-0001
+
+services:
+  mes:
+    build:
+      context: .
+      dockerfile: services/mes/Dockerfile
+    environment:
+      MES_DB_PATH: /data/mes.sqlite
+      MES_SERVICE_TOKEN: *demo-token
+    volumes:
+      - demo-mes-data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  monitor:
+    build:
+      context: .
+      dockerfile: services/fdc/Dockerfile
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on: [mes]
+    environment:
+      DEMO_MODE: "1"
+      # 容器內需綁 0.0.0.0 才能接受埠口轉發；主機端只發布到 127.0.0.1。
+      DEMO_CONTAINER: "1"
+      APP_ORIGIN: http://127.0.0.1:8082
+      MES_SERVICE_TOKEN: *demo-token
+      PYTHON_DOTENV_DISABLED: "1"
+    volumes:
+      - demo-monitor-data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  demo-mes-data:
+  demo-monitor-data:
