@@ -23,14 +23,85 @@ public sealed class EquipmentProcess(EquipmentHandler handler)
         set { lock (gate) fault = value; }
     }
 
+    public EquipmentProcess(EquipmentHandler handler, Func<double> clock) : this(handler)
+    {
+        handler.HostCommand = message => HostCommand(message, clock());
+    }
+
+    /// <summary>
+    /// S2F41 <L <A RCMD> <L <L <A CPNAME> CPVAL>...>>，回 S2F42 <L <B HCACK> <L <L <A CPNAME> <B CPACK>>...>>。
+    /// 狀態機：START 只在 IDLE；EXECUTING 收到 START 回 5、PAUSED／ALARM 回 2。
+    /// PAUSE 只在 EXECUTING（已 PAUSED 回 5）；RESUME 只在 PAUSED（已 EXECUTING 回 5）。
+    /// </summary>
+    public HandlerResult HostCommand(SecsMessage message, double now)
+    {
+        lock (gate)
+        {
+            if (message.SecsItem is not { Format: SecsFormat.List, Count: 2 } body || body[0].Format != SecsFormat.ASCII
+                || body[1].Format != SecsFormat.List)
+                return Reply(HcAck.InvalidParameter, [], "invalid format");
+            var rcmd = body[0].GetString();
+            var parameters = body[1].Items.Where(p => p is { Format: SecsFormat.List, Count: 2 } && p[0].Format == SecsFormat.ASCII)
+                .ToDictionary(p => p[0].GetString(), p => p[1]);
+            switch (rcmd)
+            {
+                case Rcmd.Start:
+                    var errors = new List<(string, byte)>();
+                    string? Text(string name)
+                    {
+                        if (!parameters.TryGetValue(name, out var value)) { errors.Add((name, CpAck.NameDoesNotExist)); return null; }
+                        if (value.Format != SecsFormat.ASCII || value.GetString().Length is 0 or > 64) { errors.Add((name, CpAck.IllegalValue)); return null; }
+                        return value.GetString();
+                    }
+                    var lotId = Text("LOTID");
+                    var ppid = Text("PPID");
+                    string[]? waferIds = null;
+                    if (!parameters.TryGetValue("WAFERIDS", out var wafers)) errors.Add(("WAFERIDS", CpAck.NameDoesNotExist));
+                    else if (wafers.Format != SecsFormat.List || wafers.Count != 3 || wafers.Items.Any(w => w.Format != SecsFormat.ASCII))
+                        errors.Add(("WAFERIDS", CpAck.IllegalFormat));
+                    else waferIds = wafers.Items.Select(w => w.GetString()).ToArray();
+                    if (errors.Count > 0)
+                        return Reply(HcAck.InvalidParameter, errors, "invalid START parameters");
+                    if (State.ProcessState == ProcessState.Executing)
+                        return Reply(HcAck.AlreadyInState, [], "already executing");
+                    if (State.ProcessState is ProcessState.Paused or ProcessState.Alarm)
+                        return Reply(HcAck.CannotPerformNow, [], $"cannot start while {State.ProcessState}");
+                    if (!State.Recipes.ContainsKey(ppid!))
+                        return Reply(HcAck.NoSuchObject, [("PPID", CpAck.IllegalValue)], $"recipe {ppid} not found");
+                    return Reply(HcAck.Ok, [], $"START {lotId}", StartLot(lotId!, ppid!, now, waferIds));
+                case Rcmd.Pause:
+                    if (State.ProcessState == ProcessState.Paused)
+                        return Reply(HcAck.AlreadyInState, [], "already paused");
+                    if (State.ProcessState != ProcessState.Executing)
+                        return Reply(HcAck.CannotPerformNow, [], $"cannot pause while {State.ProcessState}");
+                    return Reply(HcAck.Ok, [], "PAUSE", Sent(ChangeState(ProcessState.Paused)));
+                case Rcmd.Resume:
+                    if (State.ProcessState == ProcessState.Executing)
+                        return Reply(HcAck.AlreadyInState, [], "already executing");
+                    if (State.ProcessState != ProcessState.Paused)
+                        return Reply(HcAck.CannotPerformNow, [], $"cannot resume while {State.ProcessState}");
+                    return Reply(HcAck.Ok, [], "RESUME", Sent(ChangeState(ProcessState.Executing)));
+                default:
+                    return Reply(HcAck.InvalidCommand, [], $"unknown RCMD {rcmd}");
+            }
+        }
+    }
+
+    private static HandlerResult Reply(byte hcack, List<(string Name, byte Code)> errors, string outcome, List<SecsMessage>? after = null) =>
+        new(new SecsMessage(2, 42, false)
+        {
+            Name = "HostCommandAcknowledge",
+            SecsItem = L(B(hcack), L(errors.Select(e => L(A(e.Name), B(e.Code))))),
+        }, null, $"S2F42 HCACK={hcack} {outcome}", after);
+
     /// <summary>開始一批；正在加工或警報中時拒絕。回傳要送出的訊息。</summary>
-    public List<SecsMessage> StartLot(string lotId, string ppid, double now)
+    public List<SecsMessage> StartLot(string lotId, string ppid, double now, IReadOnlyList<string>? waferIds = null)
     {
         lock (gate)
         {
             if (State.ProcessState is ProcessState.Executing or ProcessState.Paused or ProcessState.Alarm)
                 throw new InvalidOperationException($"Cannot start while {State.ProcessState}");
-            Run = LineRun.Create(lotId, now);
+            Run = LineRun.Create(lotId, now, waferIds);
             State.LotId = lotId;
             State.CurrentPpid = ppid;
             var messages = new List<SecsMessage?> { handler.EventReport(Ceid.ProcessStarted) };

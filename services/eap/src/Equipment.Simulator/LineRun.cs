@@ -28,12 +28,13 @@ public sealed class LineRun
     public string? Fault { get; set; }
     public double LastSeen { get; private set; }
 
-    public static LineRun Create(string lotId, double now) => new()
+    /// <param name="waferIds">Host 以 S2F41 WAFERIDS 指定的三個片號；未指定時依 Python 模擬器規則 {lotId}-01..03。</param>
+    public static LineRun Create(string lotId, double now, IReadOnlyList<string>? waferIds = null) => new()
     {
         LotId = lotId,
         LastSeen = now,
         Wafers = Enumerable.Range(1, 3)
-            .Select(n => new Wafer { Id = $"{lotId}-{n:00}", Slot = n, Since = now })
+            .Select(n => new Wafer { Id = waferIds?[n - 1] ?? $"{lotId}-{n:00}", Slot = n, Since = now })
             .ToArray(),
     };
 
