@@ -1,0 +1,25 @@
+name: EAP (.NET)
+on:
+  pull_request:
+    paths: ['services/eap/**', 'simulator/**', 'scripts/export_equipment_trace.py', '.github/workflows/eap.yml']
+  push:
+    branches: [main]
+    paths: ['services/eap/**', 'simulator/**', 'scripts/export_equipment_trace.py', '.github/workflows/eap.yml']
+permissions:
+  contents: read
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Equipment trace fixture matches simulator/equipment.py
+        run: python scripts/export_equipment_trace.py --check
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build services/eap/Eap.sln --configuration Release
+      - run: dotnet test services/eap/Eap.sln --configuration Release --no-build

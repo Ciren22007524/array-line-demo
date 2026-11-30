@@ -172,6 +172,25 @@
 - 原生 MES＋PUBLIC_DEMO 後端與另一個 origin 的前端：demo 情境腳本完成；Chromium 跨來源操作、無 cookie、無 console 錯誤。
 - CI 建置容器映像並以前後分離的 origin 跑完 demo 情境，另檢查 Worker 設定與 Pages 建置。
 
+## EAP 機台通訊層（HSMS 連線）
+
+**新增**
+- `services/eap`：C#／.NET 10 方案，使用 secs4net 3.1.0。
+- `Equipment.Simulator`：模擬曝光機 `ARRAY-DEMO-01`（HSMS Passive），片子移動規則移植自 `simulator/equipment.py`；
+  支援 S1F1、S1F3、S1F13、S1F17，未建立通訊回 SxF0，不支援的訊息回 S9F3／S9F5。
+- `Eap.Host`：HSMS Active，依序 S1F13 → S1F17 → S1F3 交握，每 2 秒 S1F1 心跳並啟用 HSMS Linktest。
+- 結構化 JSON 日誌：每則訊息記錄方向、SxFy、SystemBytes、SML 與回覆耗時；T3 逾時另記一筆。
+
+**設計考量**
+- 選 .NET 10：secs4net 3.1.0 只支援 net8.0／net10.0，.NET 8 已於 2026-11 結束支援，.NET 10 為目前的 LTS。
+- 重連由 EAP 自行控制：任何失敗都丟棄整個 HSMS 連線，依 1、2、4… 秒（上限 30 秒）等待後重建，再從 S1F13 完整交握。
+- 機台端斷線即回到「未建立通訊」，避免 EAP 跳過 S1F13 直接送其他訊息。
+- 機台訊息處理與 socket 分離，可直接單元測試；整合測試在同一 process 起真實 TCP 的兩端。
+
+**驗證**
+- `dotnet test`：Python 對照（逐 tick）、訊息處理、完整交握與心跳、S9F3／S9F5、機台重啟後自動重連、指數退避、T3 逾時。
+- `scripts/export_equipment_trace.py --check` 確認對照資料與 Python 模擬器一致；新增 `.github/workflows/eap.yml`。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。
