@@ -12,6 +12,7 @@ for (var i = 0; i < args.Length - 1; i++)
         "--heartbeat-seconds" => options with { HeartbeatInterval = TimeSpan.FromSeconds(double.Parse(args[i + 1])) },
         "--reconnect-max-seconds" => options with { ReconnectMax = TimeSpan.FromSeconds(double.Parse(args[i + 1])) },
         "--mqtt" => options with { Mqtt = args[i + 1] },
+        "--command-url" => options with { CommandUrl = args[i + 1] },
         _ => options,
     };
 }
@@ -32,4 +33,21 @@ await using IEventSink sink = options.Mqtt is { } broker
         EquipmentInfo.EquipmentId, sequencer.Epoch, log)
     : new LogEventSink(log);
 log.Event("eap.events", new() { ["epoch"] = sequencer.Epoch, ["mqtt"] = options.Mqtt });
-await new EquipmentLink(options, log, sink, sequencer).RunAsync(cancellation.Token);
+var link = new EquipmentLink(options, log, sink, sequencer);
+var running = link.RunAsync(cancellation.Token);
+// 指令 HTTP：設定 EAP_SERVICE_TOKEN（至少 32 字元）才啟用；預設只綁 127.0.0.1:8085。
+var token = Environment.GetEnvironmentVariable("EAP_SERVICE_TOKEN");
+if (!string.IsNullOrEmpty(token))
+{
+    var api = CommandApi.Create(new CommandService(link, sink, sequencer, log), link, options.CommandUrl, token);
+    await api.StartAsync(cancellation.Token);
+    log.Event("eap.command_api", new() { ["url"] = options.CommandUrl });
+    await running;
+    await api.StopAsync(CancellationToken.None);
+    await api.DisposeAsync();
+}
+else
+{
+    log.Event("eap.command_api", new() { ["url"] = null, ["reason"] = "EAP_SERVICE_TOKEN not set" });
+    await running;
+}

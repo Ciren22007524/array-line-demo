@@ -99,7 +99,13 @@ function render() {
   $('chart-line').setAttribute('points', values.flatMap((v,i) => {const x=values.length===1?180:i*360/(values.length-1),y=90-84*(v-min)/(max-min);return values.length===1?[`${x-2},${y}`,`${x+2},${y}`]:[`${x},${y}`];}).join(' '));
   $('chart-line').style.stroke = beyond ? 'var(--amber)' : 'var(--cyan)';
   $('alarms').innerHTML = alarms.length ? alarms.map(a => `<article class="alarm-item">${esc(a.message)}<p>${esc(a.code)} · ${esc(a.waferId || '設備')} · ${time(a.at)}</p></article>`).join('') : '<div class="all-clear"><span>✓</span><div>目前沒有待處理異常<p>異常發生後，會保留事件並暫停流片。</p></div></div>';
-  const faultNames = {jam:'S03 卡片：sensor 將持續 ON，達占用秒數後觸發 hold',measurement:'下一筆 S04 量測為展示超限值 38°C',disconnect:'Sensor 心跳已中斷；逾時後位置標示過期並要求 hold'};
+  const eap = state?.mode === 'EAP';
+  document.querySelectorAll('.eap-only').forEach(element => { element.hidden = !eap; });
+  $('eap-note').hidden = !eap;
+  const faultNames = eap
+    ? {jam:'機台 S03 卡片：機台送 S5F1 WAFER_JAM，EAP 轉成警報並要求 hold',measurement:'機台下一筆 S04 量測回報 38°C，由 FDC 判定超限',
+       disconnect:'機台主動斷開 HSMS；EAP 重連前心跳中斷，逾時後要求 hold','recipe-tamper':'機台上的 PH-DEMO-A 配方遭改動；開工前 RMS 檢查會擋下'}
+    : {jam:'S03 卡片：sensor 將持續 ON，達占用秒數後觸發 hold',measurement:'下一筆 S04 量測為展示超限值 38°C',disconnect:'Sensor 心跳已中斷；逾時後位置標示過期並要求 hold'};
   $('fault-label').textContent = faultNames[run?.fault] || '未注入故障';
   document.querySelectorAll('.fault').forEach(button => button.classList.toggle('selected', button.dataset.fault === run?.fault));
   if (!document.querySelector('#settings-form:focus-within')) {

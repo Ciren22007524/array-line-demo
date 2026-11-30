@@ -40,6 +40,9 @@ flowchart LR
 
 也可以注入「模擬卡片」（S03 占用逾時 `DWELL_TIMEOUT`）或「Sensor 斷線」（心跳逾時 `SENSOR_STALE`）。
 
+改用 C# 模擬機台＋EAP（`EQUIPMENT_SOURCE=eap`）時，同一個畫面另有兩個情境：機台斷線 → stale hold → EAP 自動重連 → release；
+配方遭竄改 → 開工被 RMS 擋下 → hold → release。`python3 tests/demo_scenario.py --scenario measurement|disconnect|recipe` 可自動跑完。
+
 ## 快速開始
 
 需要 Docker Engine 與 Compose v2，不需要 `.env`、SSO、Java 或 Python：
@@ -77,7 +80,7 @@ DEMO MODE 不經 SSO，人工操作記錄為 `demo-operator`，只綁本機 loop
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | MES：健康檢查、批次、片號、過站、hold／release 與履歷（Java 25＋SQLite）。 |
-| `services/eap` | EAP 與模擬機台（C#／.NET 10）：HSMS 連線與重連、GEM 動態事件報告、S6F11／S5F1 轉成 JSON 經 MQTT 送給 monitor（`EQUIPMENT_SOURCE=eap`），見 [EAP README](services/eap/README.md)。 |
+| `services/eap` | EAP 與模擬機台（C#／.NET 10）：HSMS 連線與重連、GEM 動態事件報告、S6F11／S5F1 轉成 JSON 經 MQTT 送給 monitor（`EQUIPMENT_SOURCE=eap`）、S2F41 遠端指令與 RMS 配方檢查，見 [EAP README](services/eap/README.md)。 |
 | `services/fdc` | monitor：機台模擬、FDC 規則、MES 同步與監控 HTTP 服務（Python 3.11+、Flask）。 |
 | `simulator` | 三片六站流片、sensor ON/OFF、卡片／超限／斷線模擬與站位標籤設定。 |
 | `apps` | 同源監控畫面，追蹤片號、sensor、FDC 與事件。 |
