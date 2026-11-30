@@ -26,6 +26,7 @@ dependencies = [
     "msgspec==0.22.0",
     "waitress==3.0.2",
     "python-dotenv==1.2.1",
+    "paho-mqtt==2.2.0",
 ]
 
 [project.scripts]
