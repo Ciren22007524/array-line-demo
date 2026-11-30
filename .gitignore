@@ -25,3 +25,8 @@ python_modules/
 !.env.local.example
 
 .poetry/
+
+# .NET
+services/eap/**/bin/
+services/eap/**/obj/
+services/eap/**/TestResults/
