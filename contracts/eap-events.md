@@ -59,6 +59,7 @@ EAP 把機台的 SECS 事件（S6F11）與警報（S5F1）轉成 JSON，發布�
 | `ALARM_SET`／`ALARM_CLEAR` | S5F1（ALCD bit 8） | alid、alarmText |
 | `HEARTBEAT` | 每次 S1F1／S1F2 成功 | — |
 | `CONNECTION` | EAP 完成交握／連線中斷 | connected，上線時另帶 lotId、ppid、processState |
+| `RMS_CHECK` | START 前的配方檢查（S7F19＋S7F5） | lotId、ppid、ok、reason |
 
 量測**超限**不是機台警報：機台只回報量測值，由 monitor 的 FDC 規則判定 `MEASUREMENT_LIMIT`。
 
@@ -79,9 +80,13 @@ EAP 把機台的 SECS 事件（S6F11）與警報（S5F1）轉成 JSON，發布�
 | SENSOR | ON → 該 sensor 位置；OFF → 站間搬送；S06 OFF → 出料 |
 | MEASUREMENT | 記錄量測並用既有 FDC 門檻判斷，超限產生 `MEASUREMENT_LIMIT` 並要求 MES hold |
 | ALARM_SET | 產生 `EQUIPMENT_ALARM` 並要求 MES hold |
+| RMS_CHECK ok=false | 產生 `RECIPE_MISMATCH` 並要求 MES hold |
 | HEARTBEAT | 更新 lastSeen；停止超過門檻即 `SENSOR_STALE` |
 | CONNECTION false、status OFFLINE | 標示斷線，不推測位置；心跳逾時後依既有規則 hold |
 | 其他批號的事件 | 不套用到畫面上的批次 |
+
+FDC 要求 hold 時，monitor 同時呼叫 EAP 的 PAUSE 暫停機台；人工 release 後按開始送 RESUME（第一次開工則為 START）。
+HCACK 5（已在目標狀態）視為完成，其他非 0 的 HCACK 讓 monitor 的指令回 409 並把原因顯示在畫面上。
 
 全部出料後，若沒有待複判異常且 MES 不在 hold，monitor 才要求 MES 完成批次；機台在 hold 期間跑完時，
 等人工 release 完成後再完成。

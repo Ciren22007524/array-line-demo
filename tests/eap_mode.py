@@ -19,6 +19,18 @@ from monitor import Conflict, Monitor
 EQUIPMENT = 'ARRAY-DEMO-01'
 
 
+class FakeHttp:
+    """EAP 指令 HTTP／機台控制介面的替身：記錄呼叫並依序回覆。"""
+    def __init__(self):
+        self.calls = []
+        self.replies = {}
+
+    def post(self, path, body):
+        self.calls.append((path, body))
+        queue = self.replies.get(path)
+        return queue.pop(0) if queue else (200, {'ok': True, 'hcack': 0})
+
+
 class EapSourceTest(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
@@ -26,7 +38,9 @@ class EapSourceTest(unittest.TestCase):
         self.now = 1000.0
         self.mes = FakeMes()
         self.source = EapEventSource(EQUIPMENT)
-        self.monitor = Monitor(str(Path(self.temp.name) / 'monitor.sqlite'), self.mes, lambda: self.now, source=self.source)
+        self.eap, self.control = FakeHttp(), FakeHttp()
+        self.monitor = Monitor(str(Path(self.temp.name) / 'monitor.sqlite'), self.mes, lambda: self.now,
+                               source=self.source, eap=self.eap, control=self.control)
         self.addCleanup(self.monitor.close)
         self.epoch, self.seq = 'epoch-a', 0
 
@@ -170,10 +184,65 @@ class EapSourceTest(unittest.TestCase):
         self.assertTrue(all(w['position'] == -1 for w in state['run']['wafers']))
         self.assertEqual({e['reason'] for e in state['events'] if e['kind'] == 'EAP_REJECTED'}, {'invalid_json', 'invalid_event'})
 
-    def test_simulated_faults_are_not_available_in_eap_mode(self):
+    def test_new_and_start_go_through_eap_with_rms_and_hcack(self):
+        self.monitor.command('new', {}, actor='usr_test')
+        lot = self.monitor.snapshot()['run']['lotId']
+        path, body = self.eap.calls[0]
+        self.assertEqual(path, '/lots')
+        self.assertEqual(body, {'lotId': lot, 'waferIds': [f'{lot}-01', f'{lot}-02', f'{lot}-03'], 'ppid': 'PH-DEMO-A'})
+        self.monitor.command('start', {}, actor='usr_test')
+        self.assertEqual(self.eap.calls[-1], ('/commands/start', {'lotId': lot}))
+        self.monitor.command('pause', {}, actor='usr_test')
+        self.assertEqual(self.eap.calls[-1][0], '/commands/pause')
+        self.monitor.command('start', {}, actor='usr_test')
+        self.assertEqual(self.eap.calls[-1][0], '/commands/resume')
+        # 已在目標狀態（HCACK 5）視為完成；其他 HCACK 回 409 並顯示原因。
+        self.eap.replies['/commands/pause'] = [(409, {'error': 'equipment_rejected', 'hcack': 5, 'reason': 'already'}),
+                                               (409, {'error': 'equipment_rejected', 'hcack': 2, 'reason': 'cannot perform now'})]
+        self.monitor.command('pause', {}, actor='usr_test')
+        self.monitor.command('start', {}, actor='usr_test')
+        with self.assertRaises(Conflict) as raised:
+            self.monitor.command('pause', {}, actor='usr_test')
+        self.assertIn('HCACK 2', str(raised.exception))
+        self.assertTrue(self.monitor.snapshot()['run']['running'])  # 失敗的指令不改變狀態
+
+    def test_rms_failure_blocks_start_and_requests_hold(self):
+        self.monitor.command('new', {}, actor='usr_test')
+        self.lot = self.monitor.snapshot()['run']['lotId']
+        self.send('CONNECTION', connected=True)
+        self.pulse()
+        self.eap.replies['/commands/start'] = [(409, {'error': 'rms_failed', 'reason': 'recipe PH-DEMO-A checksum mismatch'})]
+        with self.assertRaises(Conflict) as raised:
+            self.monitor.command('start', {}, actor='usr_test')
+        self.assertIn('RMS', str(raised.exception))
+        self.assertFalse(self.monitor.snapshot()['run'].get('equipmentStarted'))
+        self.send('RMS_CHECK', lotId=self.lot, ppid='PH-DEMO-A', ok=False, reason='recipe PH-DEMO-A checksum mismatch')
+        self.send('HEARTBEAT')
+        self.pulse()
+        state = self.pulse()
+        self.assertEqual(state['alarms'][0]['code'], 'RECIPE_MISMATCH')
+        self.assertEqual(state['mes']['actual'], 'HELD')
+        # 沒開工就不需要暫停機台。
+        self.assertNotIn('/commands/pause', [path for path, _ in self.eap.calls])
+
+    def test_fdc_hold_pauses_the_equipment(self):
         self.start()
+        self.replay(measurement_value=38.0, stop_when=lambda s: s['mes']['actual'] == 'HELD')
+        self.assertIn(('/commands/pause', {'lotId': self.lot}), self.eap.calls)
+        self.assertIn('EAP_AUTO_PAUSE', [e['kind'] for e in self.monitor.snapshot()['events']])
+
+    def test_faults_are_forwarded_to_the_equipment_control_interface(self):
+        self.start()
+        self.monitor.command('fault', {'type': 'recipe-tamper'}, actor='usr_test')
+        self.assertEqual(self.control.calls[-1], ('/faults', {'type': 'recipe-tamper'}))
+        self.assertEqual(self.monitor.snapshot()['run']['fault'], 'recipe-tamper')
+        self.monitor.command('fault', {'type': 'clear'}, actor='usr_test')
+        self.assertIsNone(self.monitor.snapshot()['run']['fault'])
+        with self.assertRaises(ValueError):
+            self.monitor.command('fault', {'type': 'meltdown'}, actor='usr_test')
+        self.control.replies['/faults'] = [(400, {'error': 'unknown_fault'})]
         with self.assertRaises(Conflict):
-            self.monitor.command('fault', {'type': 'measurement'}, actor='usr_test')
+            self.monitor.command('fault', {'type': 'jam'}, actor='usr_test')
 
 
 if __name__ == '__main__':

@@ -25,6 +25,8 @@ public sealed record EapOptions
     public TimeSpan T3 { get; init; } = TimeSpan.FromSeconds(5);
     /// <summary>MQTT broker，格式 host:port；未設定時事件只寫進日誌。</summary>
     public string? Mqtt { get; init; }
+    /// <summary>指令 HTTP 監聽位址；預設只綁本機（8083 為 SSO 測試頁，故使用 8085）。</summary>
+    public string CommandUrl { get; init; } = "http://127.0.0.1:8085";
 }
 
 /// <summary>EAP 透過 S1F3 讀到的機台狀態。</summary>
