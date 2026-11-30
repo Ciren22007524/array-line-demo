@@ -62,6 +62,44 @@ public static class Alid
     };
 }
 
+/// <summary>S2F41 遠端指令。</summary>
+public static class Rcmd
+{
+    public const string Start = "START";
+    public const string Pause = "PAUSE";
+    public const string Resume = "RESUME";
+}
+
+/// <summary>S2F42 HCACK。</summary>
+public static class HcAck
+{
+    public const byte Ok = 0;
+    public const byte InvalidCommand = 1;
+    public const byte CannotPerformNow = 2;
+    public const byte InvalidParameter = 3;
+    public const byte AlreadyInState = 5;
+    public const byte NoSuchObject = 6;
+
+    public static string Describe(byte code) => code switch
+    {
+        Ok => "accepted",
+        InvalidCommand => "command does not exist",
+        CannotPerformNow => "cannot perform now",
+        InvalidParameter => "at least one parameter is invalid",
+        AlreadyInState => "rejected, already in desired condition",
+        NoSuchObject => "no such object exists",
+        _ => $"HCACK {code}",
+    };
+}
+
+/// <summary>S2F42 CPACK（參數錯誤原因）。</summary>
+public static class CpAck
+{
+    public const byte NameDoesNotExist = 1;
+    public const byte IllegalValue = 2;
+    public const byte IllegalFormat = 3;
+}
+
 /// <summary>S2F34 DRACK、S2F36 LRACK、S2F38 ERACK、S5F2／S5F4 ACKC5、S6F12 ACKC6 共用的「接受」值。</summary>
 public static class Ack
 {

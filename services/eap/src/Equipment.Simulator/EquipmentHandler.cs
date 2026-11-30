@@ -31,10 +31,12 @@ public sealed class EquipmentState
     public HashSet<uint> EnabledAlarms { get; } = [];
     /// <summary>目前發生中的警報。</summary>
     public HashSet<uint> ActiveAlarms { get; } = [];
+    /// <summary>機台上保存的配方：PPID → 內容。</summary>
+    public Dictionary<string, string> Recipes { get; } = Simulator.Recipes.Defaults();
 }
 
-/// <summary>處理結果：Reply 為直接回覆的次要訊息；S9 為另外送出的 S9Fx 錯誤通知。</summary>
-public sealed record HandlerResult(SecsMessage? Reply, SecsMessage? S9, string Outcome);
+/// <summary>處理結果：Reply 為直接回覆的次要訊息；S9 為另外送出的 S9Fx 錯誤通知；After 為回覆後要送出的事件。</summary>
+public sealed record HandlerResult(SecsMessage? Reply, SecsMessage? S9, string Outcome, List<SecsMessage>? After = null);
 
 /// <summary>
 /// 機台端的訊息處理，與 socket 分離以便單元測試。
@@ -46,8 +48,9 @@ public sealed class EquipmentHandler(EquipmentState state)
     private static readonly Dictionary<byte, byte[]> Supported = new()
     {
         [1] = [1, 3, 13, 17],
-        [2] = [33, 35, 37],
+        [2] = [33, 35, 37, 41],
         [5] = [3, 5],
+        [7] = [5, 19],
     };
 
     /// <summary>機台認得的變數：狀態變數與事件資料變數。</summary>
@@ -55,6 +58,9 @@ public sealed class EquipmentHandler(EquipmentState state)
         [.. Svid.All, Svid.Clock, Dvid.WaferId, Dvid.SensorId, Dvid.MeasurementValue, Dvid.MeasurementUnit];
 
     public EquipmentState State { get; } = state;
+
+    /// <summary>S2F41 遠端指令由加工模組處理（需要改變加工狀態）。</summary>
+    public Func<SecsMessage, HandlerResult>? HostCommand { get; set; }
 
     public HandlerResult Handle(SecsMessage primary, int systemBytes, ushort deviceId)
     {
@@ -75,8 +81,14 @@ public sealed class EquipmentHandler(EquipmentState state)
             (2, 33) => DefineReports(primary),
             (2, 35) => LinkEvents(primary),
             (2, 37) => EnableEvents(primary),
+            (2, 41) => HostCommand?.Invoke(primary) ?? Ack(2, 42, "HostCommandAcknowledge", HcAck.InvalidCommand, "S2F42 HCACK=1"),
             (5, 3) => EnableAlarms(primary),
-            _ => ListAlarms(primary),
+            (5, 5) => ListAlarms(primary),
+            (7, 19) => new(new SecsMessage(7, 20, false)
+            {
+                Name = "CurrentEPPDData", SecsItem = L(State.Recipes.Keys.Order().Select(ppid => A(ppid))),
+            }, null, $"S7F20 {State.Recipes.Count} recipes"),
+            _ => ProcessProgram(primary),
         };
     }
 
@@ -230,6 +242,15 @@ public sealed class EquipmentHandler(EquipmentState state)
         var rows = alids.Where(Alid.Text.ContainsKey)
             .Select(alid => L(B(AlarmCode(alid, State.ActiveAlarms.Contains(alid))), U4(alid), A(Alid.Text[alid])));
         return new(new SecsMessage(5, 6, false) { Name = "ListAlarmData", SecsItem = L(rows) }, null, "S5F6");
+    }
+
+    /// <summary>S7F5 <A PPID> → S7F6 <L <A PPID> <A PPBODY>>；配方不存在時回零長度清單。</summary>
+    private HandlerResult ProcessProgram(SecsMessage message)
+    {
+        var ppid = message.SecsItem is { Format: SecsFormat.ASCII } item ? item.GetString() : "";
+        return State.Recipes.TryGetValue(ppid, out var body)
+            ? new(new SecsMessage(7, 6, false) { Name = "ProcessProgramData", SecsItem = L(A(ppid), A(body)) }, null, $"S7F6 {ppid}")
+            : new(new SecsMessage(7, 6, false) { Name = "ProcessProgramData", SecsItem = L() }, null, $"S7F6 {ppid} not found");
     }
 
     /// <summary>ALCD：bit 8 為 1 表示警報發生；低位元為類別，這裡固定 4（Equipment safety 以外的一般警示）。</summary>

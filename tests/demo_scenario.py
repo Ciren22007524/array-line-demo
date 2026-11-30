@@ -1,8 +1,13 @@
 """以 HTTP 跑完 README 的 demo 情境：建立批次 → 流片 → S04 溫度超限 → FDC 要求 MES hold → 人工 release → 完成。
 
 只用標準函式庫，對 DEMO_MODE 或 PUBLIC_DEMO 的 monitor 執行：
-    python3 tests/demo_scenario.py [後端網址] [前端 origin，PUBLIC_DEMO 前後分離時使用]
+    python3 tests/demo_scenario.py [後端網址] [前端 origin] [--scenario measurement|disconnect|recipe]
+
+disconnect 與 recipe 需要 EQUIPMENT_SOURCE=eap（C# 模擬機台＋EAP）：
+- disconnect：機台斷線 → 心跳逾時 SENSOR_STALE → MES hold → 機台恢復、EAP 自動重連 → release → 完成
+- recipe：竄改配方 → 開始被 RMS 擋下 → RECIPE_MISMATCH → MES hold → 清除 → release → 正常開工 → 完成
 """
+import argparse
 from http.cookiejar import CookieJar
 import json
 import sys
@@ -10,13 +15,18 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
-BASE = sys.argv[1].rstrip('/') if len(sys.argv) > 1 else 'http://127.0.0.1:8082'
-ORIGIN = sys.argv[2].rstrip('/') if len(sys.argv) > 2 else BASE
+parser = argparse.ArgumentParser()
+parser.add_argument('base', nargs='?', default='http://127.0.0.1:8082')
+parser.add_argument('origin', nargs='?')
+parser.add_argument('--scenario', choices=('measurement', 'disconnect', 'recipe'), default='measurement')
+ARGS = parser.parse_args()
+BASE = ARGS.base.rstrip('/')
+ORIGIN = (ARGS.origin or BASE).rstrip('/')
 opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
 csrf = None
 
 
-def call(path, payload=None):
+def call(path, payload=None, expect=200):
     headers = {}
     data = None
     if payload is not None:
@@ -24,9 +34,14 @@ def call(path, payload=None):
         headers = {'Content-Type': 'application/json', 'Origin': ORIGIN, 'X-CSRF-Token': csrf}
     try:
         with opener.open(Request(BASE + path, data=data, headers=headers), timeout=10) as response:
+            if expect != 200:
+                raise AssertionError(f'{path}: expected HTTP {expect}, got 200')
             return json.loads(response.read() or b'{}')
     except HTTPError as error:
-        raise AssertionError(f'{path}: HTTP {error.code} {error.read().decode(errors="replace")}') from None
+        body = error.read().decode(errors="replace")
+        if error.code == expect:
+            return json.loads(body or '{}')
+        raise AssertionError(f'{path}: HTTP {error.code} {body}') from None
 
 
 def wait(description, predicate, timeout=180):
@@ -65,22 +80,42 @@ def main():
     call('/api/commands/new', {})
     state = wait('MES lot ACTIVE', lambda s: s['mes']['actual'] == 'ACTIVE')
     lot = state['run']['lotId']
-    step(f'批次 {lot}：注入 S04 展示溫度超限，開始流片')
-    call('/api/commands/fault', {'type': 'measurement'})
-    call('/api/commands/start', {})
-    state = wait('FDC MEASUREMENT_LIMIT and MES HELD', lambda s: s['mes']['actual'] == 'HELD'
-                 and any(a['code'] == 'MEASUREMENT_LIMIT' and not a['resolvedAt'] for a in s['alarms']))
-    step('FDC 判定 MEASUREMENT_LIMIT，MES 已 hold')
+    alarm_code = {'measurement': 'MEASUREMENT_LIMIT', 'disconnect': 'SENSOR_STALE', 'recipe': 'RECIPE_MISMATCH'}[ARGS.scenario]
+    if ARGS.scenario == 'measurement':
+        step(f'批次 {lot}：注入 S04 展示溫度超限，開始流片')
+        call('/api/commands/fault', {'type': 'measurement'})
+        call('/api/commands/start', {})
+    elif ARGS.scenario == 'recipe':
+        step(f'批次 {lot}：竄改機台上的配方，按開始')
+        call('/api/commands/fault', {'type': 'recipe-tamper'})
+        rejected = call('/api/commands/start', {}, expect=409)
+        assert 'RMS' in rejected.get('error', ''), rejected
+        step(rejected['error'])
+    else:
+        step(f'批次 {lot}：開始流片，片子進入產線後讓機台斷線')
+        call('/api/commands/start', {})
+        wait('first wafer moving', lambda s: s['run']['wafers'][0]['position'] >= 2)
+        call('/api/commands/fault', {'type': 'disconnect'})
+    state = wait(f'{alarm_code} and MES HELD', lambda s: s['mes']['actual'] == 'HELD'
+                 and any(a['code'] == alarm_code and not a['resolvedAt'] for a in s['alarms']))
+    step(f'FDC 判定 {alarm_code}，MES 已 hold')
+    if ARGS.scenario == 'disconnect':
+        wait('EAP reconnected', lambda s: s['run']['connected'], timeout=120)
+        step('機台恢復，EAP 自動重連並補送斷線期間的事件')
     call('/api/commands/fault', {'type': 'clear'})
-    call('/api/commands/release', {'reason': '展示複判：量測值為注入的模擬故障'})
+    call('/api/commands/release', {'reason': f'展示複判：{alarm_code} 為注入的模擬故障'})
     wait('MES ACTIVE after release', lambda s: s['mes']['actual'] == 'ACTIVE' and not s['mes'].get('releaseRequested'))
-    step('人工複判 release，MES 恢復 ACTIVE，繼續流片')
-    call('/api/commands/start', {})
+    state = call('/api/state')
+    if all(w['completed'] for w in state['run']['wafers']):
+        # 斷線期間機台仍把手上的批次跑完；補送的事件到齊後，release 完成即結案，不需再開始。
+        step('人工複判 release，MES 恢復 ACTIVE；機台已在斷線期間完成出料')
+    else:
+        step('人工複判 release，MES 恢復 ACTIVE，繼續流片')
+        call('/api/commands/start', {})
     state = wait('lot COMPLETED', lambda s: s['mes']['actual'] == 'COMPLETED', timeout=240)
     actors = {e.get('actor') for e in state['events'] if e['kind'] == 'OPERATOR_COMMAND'}
     assert actors == {session['user']['sub']}, actors
     step(f'三片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 {session["user"]["sub"]}')
-
 
 if __name__ == '__main__':
     main()

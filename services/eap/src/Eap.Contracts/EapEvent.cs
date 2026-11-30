@@ -25,6 +25,9 @@ public sealed record EapEvent
     public string? ProcessState { get; init; }
     public string? Ppid { get; init; }
     public bool? Connected { get; init; }
+    /// <summary>RMS_CHECK：配方檢查是否通過；Reason 為未通過原因。</summary>
+    public bool? Ok { get; init; }
+    public string? Reason { get; init; }
     public SecsRef? Secs { get; init; }
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -49,4 +52,5 @@ public static class EventKind
     public const string ProcessState = "PROCESS_STATE";
     public const string Heartbeat = "HEARTBEAT";
     public const string Connection = "CONNECTION";
+    public const string RmsCheck = "RMS_CHECK";
 }

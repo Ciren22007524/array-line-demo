@@ -213,6 +213,28 @@
 - `tests/eap_mode.py`：以 Python 模擬器產生相同事件序列驅動 monitor，位置逐 tick 一致；超限 hold、hold 中完成、去重、序號倒退、EAP 重啟、斷線 stale、機台警報。
 - 實際以 mosquitto 串起 C# 機台、C# EAP 與 Python 訂閱端，一批 65 筆事件全部接收，無拒絕與跳號。
 
+## EAP 遠端指令、RMS 與故障注入
+
+**新增**
+- 機台支援 S2F41 START／PAUSE／RESUME（HCACK 與 CPACK）、S7F19 配方清單、S7F5 配方下載，並保存兩個展示配方。
+- EAP 指令 HTTP（ASP.NET Core minimal API，Bearer service token，預設 127.0.0.1:8085）：登記批次、開工、暫停、繼續。
+- RMS：START 前以 S7F19／S7F5 確認配方存在並比對 golden SHA-256，不通過就不開工並發布 `RMS_CHECK`。
+- 機台展示用故障注入 HTTP（127.0.0.1:8084）：jam、measurement、disconnect、recipe-tamper、clear。
+- monitor eap 模式：建立批次、開始、暫停經 EAP 轉成 S2F41；故障按鈕轉送機台；RMS 未通過產生 `RECIPE_MISMATCH` 並 hold；
+  FDC hold 時自動暫停機台，release 後以 RESUME 繼續。
+- HSMS 中斷期間的事件暫存並於重連後補送。
+
+**設計考量**
+- 機台狀態機明確：EXECUTING 收 START 回 5、PAUSED／ALARM 收 START 回 2；HCACK 5 在 monitor 端視為已達目標。
+- RMS 放在 EAP：開工前的把關屬於通訊層責任；判斷結果以事件交給 monitor，由 monitor 決定是否 hold。
+- EAP 不直接呼叫 MES；hold／release 一律由 monitor 決定。
+- 指令 HTTP 使用 8085，避開 SSO 測試頁的 8083；故障注入介面只綁本機，畫面與文件標示為展示用。
+
+**驗證**
+- `dotnet test`（35 項）：HCACK 狀態機、CPACK、RMS 通過與失敗、ALARM 中拒絕 START、斷線 503、spool 補送、HTTP token。
+- `tests/eap_mode.py`（13 項）：指令轉送與 HCACK 處理、RMS 失敗 hold、FDC hold 自動暫停、故障轉送。
+- 實際串起 Java MES、mosquitto、C# 機台與 EAP、Python monitor：量測超限、機台斷線、配方竄改三個情境以 `tests/demo_scenario.py` 全部跑完。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。

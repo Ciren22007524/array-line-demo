@@ -46,12 +46,16 @@ class MesClient:
 
 
 class Monitor:
-    def __init__(self, database, mes, clock=time.time, source=None):
-        """source 為 None 時使用內建模擬器（預設）；EapEventSource 時改由 EAP 事件推進產線。"""
+    def __init__(self, database, mes, clock=time.time, source=None, eap=None, control=None):
+        """source 為 None 時使用內建模擬器（預設）；EapEventSource 時改由 EAP 事件推進產線，
+        eap 為 EAP 指令 HTTP，control 為機台的展示用故障注入介面。"""
         self.lock = threading.RLock()
         self.clock = clock
         self.mes = mes
         self.source = source
+        self.eap = eap
+        self.control = control
+        self.pause_requested = False
         self.db = sqlite3.connect(database, check_same_thread=False)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=FULL')
@@ -109,6 +113,9 @@ class Monitor:
         self.state['alarms'].append(item)
         self.state['run']['running'] = False
         self.state['mes']['desired'] = 'HELD'
+        # EAP 模式：FDC 要求 hold 時同時暫停機台，人工 release 後再以 RESUME 繼續。
+        if self.source is not None and self.state['run'].get('equipmentStarted'):
+            self.pause_requested = True
         self.event('ALARM', alarmId=item['id'], **{key: value for key, value in item.items() if key != 'id'})
 
     def evaluate(self):
@@ -248,6 +255,12 @@ class Monitor:
                     self.alarm('MEASUREMENT_LIMIT', '展示溫度超出設定上下限', item.get('waferId'))
             elif kind in ('PROCESS_STARTED', 'PROCESS_STATE'):
                 self.event('EAP_' + kind, processState=item.get('processState'), ppid=item.get('ppid'))
+                if item.get('processState'):
+                    run['equipmentState'] = item['processState']
+            elif kind == 'RMS_CHECK':
+                self.event('EAP_RMS_CHECK', ok=item.get('ok'), ppid=item.get('ppid'), reason=item.get('reason'))
+                if item.get('ok') is False:
+                    self.alarm('RECIPE_MISMATCH', f"配方檢查未通過：{item.get('reason')}")
         # 全部出料後才完成；若仍有待複判異常或 release 尚未同步，等人工 release 完成後再完成，不覆蓋 hold。
         mes = self.state['mes']
         if (run and all(w['completed'] for w in run['wafers']) and mes['desired'] == 'ACTIVE'
@@ -266,6 +279,13 @@ class Monitor:
             self.evaluate()
             if self.source is None:
                 self.step()
+            elif self.pause_requested and self.eap is not None:
+                self.pause_requested = False
+                try:
+                    status, reply = self.eap.post('/commands/pause', {'lotId': self.state['run']['lotId']})
+                    self.event('EAP_AUTO_PAUSE', status=status, hcack=reply.get('hcack'), reason=reply.get('reason'))
+                except ValueError as error:
+                    self.event('EAP_AUTO_PAUSE', status=None, reason=str(error))
             self.save()  # persist hold intent before any MES network operation
             self.synchronize()
             self.save()
@@ -304,6 +324,10 @@ class Monitor:
             self.state['alarms'] = []  # durable alarm history remains in events
             self.state['mes'] = {'actual': None, 'desired': 'ACTIVE', 'error': None}
             self.event('RUN_CREATED', lotId=lot_id)
+            if self.source is not None:
+                run = self.state['run']
+                self.eap_command('/lots', {'lotId': lot_id, 'waferIds': [w['id'] for w in run['wafers']], 'ppid': 'PH-DEMO-A'})
+                run['ppid'] = 'PH-DEMO-A'
             return
         if name == 'settings':
             if run and (run['running'] or any(not a['resolvedAt'] for a in self.state['alarms'])):
@@ -319,17 +343,34 @@ class Monitor:
                 raise Conflict('請確認 sensor 連線、MES 連線並先處理異常')
             if all(w['completed'] for w in run['wafers']):
                 raise Conflict('批次已完成')
+            if self.source is not None:
+                # 第一次開工走 RMS 檢查＋S2F41 START；hold 後繼續則送 RESUME。
+                command = 'resume' if run.get('equipmentStarted') else 'start'
+                self.eap_command('/commands/' + command, {'lotId': run['lotId']}, already_ok=True)
+                run['equipmentStarted'] = True
             # Operator pause time is not machine dwell time. Fresh window on explicit resume.
             for wafer in run['wafers']:
                 wafer['since'] = self.clock()
             run['running'] = True
             self.event('START')
         elif name == 'pause':
+            if self.source is not None and run.get('equipmentStarted'):
+                self.eap_command('/commands/pause', {'lotId': run['lotId']}, already_ok=True)
             run['running'] = False
             self.event('PAUSE')
+        elif name == 'fault' and self.source is not None:
+            fault = payload.get('type')
+            if fault not in ('jam', 'measurement', 'disconnect', 'recipe-tamper', 'clear'):
+                raise ValueError('Unknown fault')
+            if self.control is None:
+                raise Conflict('未設定機台控制介面，無法注入展示故障')
+            status, reply = self.control.post('/faults', {'type': fault})
+            if status != 200:
+                raise Conflict(f"機台控制介面拒絕：{reply.get('error') or status}")
+            # 展示用故障注入；真實 EAP 不會有此介面。
+            run['fault'] = None if fault == 'clear' else fault
+            self.event('FAULT', type=fault, target='equipment')
         elif name == 'fault':
-            if self.source is not None:
-                raise Conflict('目前資料來源為 EAP：模擬故障需在機台端注入')
             fault = payload.get('type')
             if fault not in ('jam', 'measurement', 'disconnect', 'clear'):
                 raise ValueError('Unknown fault')
@@ -363,6 +404,23 @@ class Monitor:
             self.event('RELEASE_REQUEST', reason=reason.strip())
         else:
             raise ValueError('Unknown command')
+
+    def eap_command(self, path, body, already_ok=False):
+        """呼叫 EAP 指令 HTTP；機台拒絕（HCACK≠0）或 RMS 未通過時以 409 回報原因。"""
+        if self.eap is None:
+            raise Conflict('未設定 EAP 指令介面')
+        from eap_source import EapUnavailable
+        status, reply = self.eap.post(path, body)
+        if status == 200:
+            return reply
+        if already_ok and status == 409 and reply.get('hcack') == 5:
+            return reply  # 機台已在目標狀態（例如已在加工），視為完成
+        reason = reply.get('reason') or reply.get('error') or f'HTTP {status}'
+        if status == 409 and reply.get('error') == 'rms_failed':
+            raise Conflict(f'RMS 擋下開工：{reason}')
+        if status == 409:
+            raise Conflict(f"機台拒絕：HCACK {reply.get('hcack')}（{reason}）")
+        raise EapUnavailable(f'EAP 無法執行：{reason}')
 
     def snapshot(self):
         with self.lock:
@@ -402,16 +460,21 @@ def main():
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
     if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
-    source = None
+    source = eap = control = None
     if os.environ.get('EQUIPMENT_SOURCE', 'simulator') == 'eap':
-        from eap_source import EapEventSource, start_mqtt
+        from eap_source import EapEventSource, HttpJson, start_mqtt
+        token = os.environ.get('EAP_SERVICE_TOKEN', '')
+        if len(token) < 32:
+            raise ValueError('EAP_SERVICE_TOKEN must contain at least 32 characters in eap mode')
+        eap = HttpJson(os.environ.get('EAP_URL', 'http://127.0.0.1:8085'), token)
+        control = HttpJson(os.environ.get('EQUIPMENT_CONTROL_URL', 'http://127.0.0.1:8084'))
         source = EapEventSource()
         host, _, port = os.environ.get('MQTT_BROKER', '127.0.0.1:1883').partition(':')
         start_mqtt(source, host, int(port or 1883))
         print(f'Equipment source: EAP via MQTT {host}:{port or 1883} ({source.events_topic})', flush=True)
     elif os.environ.get('EQUIPMENT_SOURCE', 'simulator') != 'simulator':
         raise ValueError('EQUIPMENT_SOURCE must be simulator or eap')
-    monitor = Monitor(args.database, MesClient(args.mes_url), source=source)
+    monitor = Monitor(args.database, MesClient(args.mes_url), source=source, eap=eap, control=control)
     from web import create_app
     from waitress import create_server
     from urllib.parse import urlsplit

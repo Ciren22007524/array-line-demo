@@ -8,7 +8,7 @@ import queue
 from uuid import uuid4
 
 KINDS = {'SENSOR', 'MEASUREMENT', 'ALARM_SET', 'ALARM_CLEAR', 'PROCESS_STARTED', 'PROCESS_COMPLETED',
-         'PROCESS_STATE', 'HEARTBEAT', 'CONNECTION'}
+         'PROCESS_STATE', 'HEARTBEAT', 'CONNECTION', 'RMS_CHECK'}
 
 
 class EapEventSource:
@@ -94,3 +94,37 @@ def start_mqtt(source, host, port):
     client.connect_async(host, port)
     client.loop_start()
     return client
+
+
+class EapUnavailable(ValueError):
+    """EAP 或機台控制介面無法連線。"""
+    status = 503
+
+
+class HttpJson:
+    """呼叫 EAP 指令 HTTP 或機台展示控制介面（內部服務，不經代理）。"""
+
+    def __init__(self, base, token=None, timeout=8):
+        from urllib.request import ProxyHandler, build_opener
+        self.base = base.rstrip('/')
+        self.token = token
+        self.timeout = timeout
+        self.opener = build_opener(ProxyHandler({}))
+
+    def post(self, path, body):
+        from urllib.error import HTTPError, URLError
+        from urllib.request import Request
+        headers = {'Content-Type': 'application/json'}
+        if self.token:
+            headers['Authorization'] = 'Bearer ' + self.token
+        request = Request(self.base + path, data=json.dumps(body).encode(), headers=headers, method='POST')
+        try:
+            with self.opener.open(request, timeout=self.timeout) as response:
+                return response.status, json.loads(response.read() or b'{}')
+        except HTTPError as error:
+            try:
+                return error.code, json.loads(error.read() or b'{}')
+            except ValueError:
+                return error.code, {}
+        except (URLError, OSError) as error:
+            raise EapUnavailable(f'無法連線 {self.base}：{type(error).__name__}') from None
