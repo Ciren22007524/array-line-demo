@@ -1,0 +1,23 @@
+#!/bin/bash
+# 啟動 MES，等健康檢查通過後啟動 monitor；任一程序結束就讓整個容器結束，由平台重新啟動。
+set -euo pipefail
+# 每次啟動產生只在容器內使用的隨機 service token，不需要也不存在公開的 MES token。
+MES_SERVICE_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(36))')"
+export MES_SERVICE_TOKEN
+MES_DB_PATH=/data/mes.sqlite java --enable-native-access=ALL-UNNAMED -Dorg.sqlite.lib.path=/app/mes/native \
+  --add-modules jdk.httpserver -cp '/app/mes:/app/mes/lib/*' MesServer &
+python3 - <<'PY'
+import time, urllib.request
+for _ in range(120):
+    try:
+        urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=1)
+        break
+    except OSError:
+        time.sleep(0.5)
+else:
+    raise SystemExit('MES did not become healthy')
+PY
+python3 services/fdc/monitor.py --host 0.0.0.0 --port 8080 --database /data/equipment.sqlite \
+  --session-directory /data/sessions --mes-url http://127.0.0.1:8081 &
+wait -n
+exit 1

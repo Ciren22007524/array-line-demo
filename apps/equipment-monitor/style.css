@@ -219,3 +219,4 @@ th,.event-table-wrap th{font-size:11px}
 .login-card{max-width:470px;padding:40px;border:1px solid var(--line);background:var(--panel);border-radius:12px}
 .login-card p{font-size:14px;line-height:1.8;margin-top:18px}.login-button{display:block;margin-top:28px;text-align:center;font-size:14px;padding:14px}.login-card .login-note{font-size:11px;color:var(--muted)}
 #signed-in-user{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(max-width:780px){#signed-in-user,#clock{display:none}.topbar-right{gap:8px}}
+.demo-banner{margin:12px 24px 0;padding:8px 14px;border:1px solid #8a6d1f;border-radius:4px;background:#2b2412;color:#f1d27a;font-size:12px;letter-spacing:.4px}

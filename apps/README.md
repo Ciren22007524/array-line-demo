@@ -7,7 +7,14 @@
 
 ## 啟動
 
-原生：先依根目錄 README 啟動 Java 25 MES，再開另一個終端機執行：
+本機展示（不需 SSO）：在 repo 根目錄執行 `docker compose -f compose.demo.yaml up --build`，開啟 `http://127.0.0.1:8082`。
+原生展示：依 [MES 服務](../docs/mes.md) 啟動 Java 25 MES，再以 `DEMO_MODE=1` 啟動 monitor（只綁 127.0.0.1）：
+
+```sh
+DEMO_MODE=1 MES_SERVICE_TOKEN=與MES相同的token .venv/bin/python services/fdc/monitor.py
+```
+
+正式（SSO）：先依 [MES 服務](../docs/mes.md) 啟動 Java 25 MES，再開另一個終端機執行：
 
 ```sh
 .venv/bin/python services/fdc/monitor.py
@@ -18,7 +25,6 @@
 Compose（repo 根目錄）：
 
 ```sh
-python3 scripts/fetch_deps.py
 docker compose --profile monitor up --build -d
 ```
 
@@ -27,7 +33,7 @@ docker compose --profile monitor up --build -d
 
 ## 操作
 
-1. SSO 登入後，按「建立展示批次」產生三片展示片號並同步 MES。
+1. 登入（或 DEMO MODE）後，按「建立展示批次」產生三片展示片號並同步 MES。
 2. 按「開始流片」，觀察 sensor ON/OFF、逐片位置及站間移動。
 3. 正常情境會在全部片號出料後完成 MES 的 `DEMO-SENSOR` 站。
 4. 新批次開始前選「量測超限」，S04 量測超出門檻後會要求 MES hold。
