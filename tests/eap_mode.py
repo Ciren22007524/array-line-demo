@@ -1,0 +1,180 @@
+"""EQUIPMENT_SOURCE=eap：以 EAP 事件推進 monitor，FDC 規則與 MES 同步與模擬器模式相同。"""
+
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'services/fdc'))
+sys.path.insert(0, str(ROOT / 'simulator'))
+sys.path.insert(0, str(ROOT / 'tests'))
+from eap_source import EapEventSource
+from equipment import advance, new_run
+from equipment_monitor import FakeMes
+from monitor import Conflict, Monitor
+
+EQUIPMENT = 'ARRAY-DEMO-01'
+
+
+class EapSourceTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.now = 1000.0
+        self.mes = FakeMes()
+        self.source = EapEventSource(EQUIPMENT)
+        self.monitor = Monitor(str(Path(self.temp.name) / 'monitor.sqlite'), self.mes, lambda: self.now, source=self.source)
+        self.addCleanup(self.monitor.close)
+        self.epoch, self.seq = 'epoch-a', 0
+
+    def send(self, kind, epoch=None, seq=None, event_id=None, **fields):
+        if seq is None:
+            self.seq += 1
+            seq = self.seq
+        payload = {'eventId': event_id or str(uuid4()), 'epoch': epoch or self.epoch, 'seq': seq,
+                   'equipmentId': EQUIPMENT, 'kind': kind, 'receivedAt': '2026-11-30T00:00:00.000Z', **fields}
+        self.source.submit(self.source.events_topic, json.dumps(payload).encode())
+        return payload
+
+    def pulse(self, seconds=2):
+        self.now += seconds
+        self.monitor.pulse()
+        return self.monitor.snapshot()
+
+    def start(self):
+        self.monitor.command('new', {}, actor='usr_test')
+        self.monitor.command('start', {}, actor='usr_test')
+        self.lot = self.monitor.snapshot()['run']['lotId']
+        self.send('CONNECTION', connected=True)
+        self.send('PROCESS_STARTED', lotId=self.lot, ppid='PH-DEMO-A')
+        return self.lot
+
+    def replay(self, measurement_value=None, stop_when=None):
+        """以 Python 模擬器產生與 C# 機台相同的事件序列（逐 tick）。"""
+        run = new_run(self.lot, 0.0)
+        for tick in range(1, 40):
+            for transition in advance(run, float(tick)):
+                self.send('SENSOR', lotId=self.lot, **transition)
+                if transition['sensorId'] == 'S04' and transition['edge'] == 'ON':
+                    value = measurement_value if measurement_value is not None else 24.0 + run['tick'] % 5 * 0.4
+                    self.send('MEASUREMENT', lotId=self.lot, waferId=transition['waferId'], value=value, unit='°C')
+            self.send('HEARTBEAT')
+            state = self.pulse()
+            if stop_when and stop_when(state):
+                return state
+            if all(w['completed'] for w in run['wafers']):
+                self.send('PROCESS_COMPLETED', lotId=self.lot)
+                return self.pulse()
+        return state
+
+    def test_events_move_wafers_like_the_simulator_and_complete_the_lot(self):
+        self.start()
+        state = self.replay()
+        self.assertEqual(state['mode'], 'EAP')
+        self.assertTrue(all(w['completed'] and w['position'] == 12 for w in state['run']['wafers']))
+        self.assertEqual(state['mes']['actual'], 'COMPLETED')
+        self.assertEqual(state['alarms'], [])
+        kinds = [e['kind'] for e in state['events']]
+        self.assertIn('RUN_COMPLETE', kinds)
+        self.assertIn('MEASUREMENT', kinds)
+        self.assertNotIn('EAP_REJECTED', kinds)
+
+    def test_positions_match_python_simulator_tick_by_tick(self):
+        self.start()
+        run = new_run(self.lot, 0.0)
+        for tick in range(1, 12):
+            for transition in advance(run, float(tick)):
+                self.send('SENSOR', lotId=self.lot, **transition)
+            self.send('HEARTBEAT')
+            state = self.pulse()
+            self.assertEqual([w['position'] for w in state['run']['wafers']], [w['position'] for w in run['wafers']])
+
+    def test_measurement_over_limit_requests_mes_hold(self):
+        self.start()
+        state = self.replay(measurement_value=38.0, stop_when=lambda s: s['mes']['actual'] == 'HELD')
+        self.assertEqual(state['mes']['actual'], 'HELD')
+        alarm = state['alarms'][0]
+        self.assertEqual(alarm['code'], 'MEASUREMENT_LIMIT')
+        self.assertTrue(any(path.endswith('/hold') for path, _ in self.mes.calls))
+
+    def test_completion_waits_for_release_while_held(self):
+        self.start()
+        state = self.replay(measurement_value=38.0)
+        # 機台在 hold 期間仍跑完；monitor 不以完成覆蓋 hold。
+        self.assertTrue(all(w['completed'] for w in state['run']['wafers']))
+        self.assertEqual(state['mes']['actual'], 'HELD')
+        self.monitor.command('release', {'reason': '展示複判'}, actor='usr_test')
+        self.send('HEARTBEAT')
+        self.pulse()
+        self.send('HEARTBEAT')
+        state = self.pulse()
+        self.assertEqual(state['mes']['actual'], 'COMPLETED')
+
+    def test_duplicate_event_and_regressed_seq_are_ignored(self):
+        self.start()
+        first = self.send('SENSOR', lotId=self.lot, waferId=f'{self.lot}-01', sensorId='S01', edge='ON')
+        self.pulse()
+        self.source.submit(self.source.events_topic, json.dumps(first).encode())
+        self.send('SENSOR', seq=1, lotId=self.lot, waferId=f'{self.lot}-01', sensorId='S02', edge='ON')
+        state = self.pulse()
+        self.assertEqual(state['run']['wafers'][0]['position'], 0)
+        rejected = [e for e in state['events'] if e['kind'] == 'EAP_REJECTED']
+        self.assertEqual({e['reason'] for e in rejected}, {'duplicate', 'seq_regressed'})
+
+    def test_new_epoch_is_accepted_after_eap_restart(self):
+        self.start()
+        self.send('SENSOR', lotId=self.lot, waferId=f'{self.lot}-01', sensorId='S01', edge='ON')
+        self.send('SENSOR', epoch='epoch-b', seq=1, lotId=self.lot, waferId=f'{self.lot}-01', sensorId='S01', edge='OFF')
+        state = self.pulse()
+        self.assertEqual(state['run']['wafers'][0]['position'], 1)
+        self.assertIn('EAP_RESTARTED', [e['kind'] for e in state['events']])
+
+    def test_disconnect_or_offline_leads_to_stale_hold(self):
+        for kind, fields in (('CONNECTION', {'connected': False}), ('STATUS', None)):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.start()
+                self.send('HEARTBEAT')
+                self.pulse()
+                if kind == 'STATUS':
+                    self.source.submit(self.source.status_topic, json.dumps({'state': 'OFFLINE', 'epoch': self.epoch}).encode())
+                else:
+                    self.send(kind, **fields)
+                state = self.pulse()
+                self.assertFalse(state['run']['connected'])
+                state = self.pulse(seconds=10)
+                self.assertEqual(state['alarms'][0]['code'], 'SENSOR_STALE')
+                self.pulse()
+                self.assertEqual(self.monitor.snapshot()['mes']['actual'], 'HELD')
+
+    def test_equipment_alarm_requests_hold(self):
+        self.start()
+        self.send('HEARTBEAT')
+        self.send('ALARM_SET', alid=1, alarmText='WAFER_JAM')
+        state = self.pulse()
+        self.pulse()
+        state = self.monitor.snapshot()
+        self.assertEqual(state['alarms'][0]['code'], 'EQUIPMENT_ALARM')
+        self.assertIn('WAFER_JAM', state['alarms'][0]['message'])
+        self.assertEqual(state['mes']['actual'], 'HELD')
+
+    def test_other_lot_and_invalid_events_are_not_applied(self):
+        self.start()
+        self.send('SENSOR', lotId='SIM-OTHER', waferId='SIM-OTHER-01', sensorId='S01', edge='ON')
+        self.source.submit(self.source.events_topic, b'not json')
+        self.source.submit(self.source.events_topic, json.dumps({'kind': 'SENSOR'}).encode())
+        state = self.pulse()
+        self.assertTrue(all(w['position'] == -1 for w in state['run']['wafers']))
+        self.assertEqual({e['reason'] for e in state['events'] if e['kind'] == 'EAP_REJECTED'}, {'invalid_json', 'invalid_event'})
+
+    def test_simulated_faults_are_not_available_in_eap_mode(self):
+        self.start()
+        with self.assertRaises(Conflict):
+            self.monitor.command('fault', {'type': 'measurement'}, actor='usr_test')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

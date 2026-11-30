@@ -23,6 +23,8 @@ public sealed record EapOptions
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(5);
     /// <summary>T3：等待回覆的逾時。</summary>
     public TimeSpan T3 { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>MQTT broker，格式 host:port；未設定時事件只寫進日誌。</summary>
+    public string? Mqtt { get; init; }
 }
 
 /// <summary>EAP 透過 S1F3 讀到的機台狀態。</summary>
@@ -34,11 +36,16 @@ public sealed class HandshakeException(string message) : Exception(message);
 
 /// <summary>
 /// EAP 與單一機台的連線（HSMS Active）。
-/// 連上後依序 S1F13 建立通訊 → S1F17 要求 Online → S1F3 讀取全部 SVID，之後定期送 S1F1 心跳。
+/// 連上後依序 S1F13 建立通訊 → S1F17 要求 Online → S1F3 讀取全部 SVID → 下載事件報告與啟用警報，
+/// 之後定期送 S1F1 心跳，並把機台送來的 S6F11／S5F1 轉成標準事件交給 <see cref="IEventSink"/>。
 /// 連線中斷、心跳連續失敗或交握失敗時，丟棄整個 HSMS 連線，依指數退避等待後重建並重新交握。
+/// EAP 不做 FDC 判斷，只負責通訊與翻譯。
 /// </summary>
-public sealed class EquipmentLink(EapOptions options, SecsLog log)
+public sealed class EquipmentLink(EapOptions options, SecsLog log, IEventSink? sink = null, EventSequencer? sequencer = null)
 {
+    private readonly IEventSink events = sink ?? new LogEventSink(log);
+    private readonly EventSequencer sequence = sequencer ?? new EventSequencer();
+    private EventTranslator Translator => new(EquipmentInfo.EquipmentId, sequence);
     private readonly Lock gate = new();
     private SecsGem? current;
     private TaskCompletionSource<EquipmentStatus> online = NewOnline();
@@ -121,6 +128,7 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
             }
             lock (gate) current = gem;
             var status = await HandshakeAsync(cancellation);
+            await ConfigureEventsAsync(cancellation);
             reached = true;
             lock (gate)
             {
@@ -133,6 +141,11 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
                 ["equipmentId"] = EquipmentInfo.EquipmentId, ["controlState"] = status.ControlState.ToString(),
                 ["processState"] = status.ProcessState.ToString(), ["ppid"] = status.CurrentPpid,
                 ["stageTemperature"] = status.StageTemperature, ["lotId"] = status.LotId, ["onlineCount"] = OnlineCount,
+            });
+            events.Publish(sequence.Next(EquipmentInfo.EquipmentId, EventKind.Connection, DateTimeOffset.UtcNow) with
+            {
+                Connected = true, LotId = status.LotId, Ppid = status.CurrentPpid,
+                ProcessState = status.ProcessState.ToString().ToUpperInvariant(),
             });
             await HeartbeatAsync(lost.Task, cancellation);
         }
@@ -155,6 +168,8 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
             await stop.CancelAsync();
             await drain.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             log.Event("eap.offline", new() { ["reachedOnline"] = reached });
+            if (reached)
+                events.Publish(sequence.Next(EquipmentInfo.EquipmentId, EventKind.Connection, DateTimeOffset.UtcNow) with { Connected = false });
         }
         return reached;
     }
@@ -175,6 +190,30 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
         }
         using var s1f4 = await SendAsync(new SecsMessage(1, 3, true) { Name = "SelectedEquipmentStatusRequest", SecsItem = L() }, cancellation);
         return ParseStatus(s1f4);
+    }
+
+    /// <summary>
+    /// GEM 動態事件報告：先停用全部事件並刪除舊報告，再定義報告、連結事件、啟用事件與警報。
+    /// 每次重連都重做，確保機台端設定與 EAP 一致。
+    /// </summary>
+    private async Task ConfigureEventsAsync(CancellationToken cancellation)
+    {
+        foreach (var message in new[]
+        {
+            EventReports.DisableAllEvents(), EventReports.DeleteAllReports(), EventReports.DefineReports(),
+            EventReports.LinkEvents(), EventReports.EnableAllEvents(), EventReports.EnableAllAlarms(),
+        })
+        {
+            var name = SecsLog.Name(message);
+            using var reply = await SendAsync(message, cancellation);
+            var code = reply.SecsItem is { Format: SecsFormat.Binary, Count: 1 } ack ? ack.FirstValue<byte>() : byte.MaxValue;
+            if (code != Ack.Accepted)
+                throw new HandshakeException($"{name} rejected with {SecsLog.Name(reply)} code {code}");
+        }
+        log.Event("eap.events_configured", new()
+        {
+            ["reports"] = EventReports.Reports.Count, ["events"] = EventReports.Links.Count,
+        });
     }
 
     /// <summary>S1F4 依 <see cref="Svid.All"/> 的順序回傳五個值，格式不符就拒絕。</summary>
@@ -204,6 +243,7 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
             {
                 using var reply = await SendAsync(new SecsMessage(1, 1, true) { Name = "AreYouThere" }, cancellation);
                 failures = 0;
+                events.Publish(sequence.Next(EquipmentInfo.EquipmentId, EventKind.Heartbeat, DateTimeOffset.UtcNow));
             }
             catch (SecsException) when (++failures < options.HeartbeatFailureLimit)
             {
@@ -243,7 +283,7 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
         }
     }
 
-    /// <summary>Phase 1 機台不會主動送事件；收到的主要訊息只記錄，需要回覆的回 SxF0。</summary>
+    /// <summary>機台主動送來的 S6F11 事件與 S5F1 警報：轉成標準事件、回 ACK；其他主要訊息回 SxF0。</summary>
     private async Task DrainPrimaryAsync(SecsGem gem, CancellationToken cancellation)
     {
         try
@@ -251,10 +291,36 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log)
             await foreach (var wrapper in gem.GetPrimaryMessageAsync(cancellation))
             {
                 using var primary = wrapper.PrimaryMessage;
-                log.Event("eap.unhandled_primary", new() { ["sxfy"] = SecsLog.Name(primary), ["systemBytes"] = wrapper.Id });
-                if (primary.ReplyExpected)
-                    using (var abort = new SecsMessage(primary.S, 0, false))
-                        await wrapper.TryReplyAsync(abort, cancellation);
+                var receivedAt = DateTimeOffset.UtcNow;
+                SecsMessage reply;
+                if ((primary.S, primary.F) is (6, 11) or (5, 1))
+                {
+                    byte ack = Ack.Accepted;
+                    try
+                    {
+                        var translated = primary.S == 6 ? Translator.FromEventReport(primary, receivedAt) : Translator.FromAlarm(primary, receivedAt);
+                        events.Publish(translated);
+                    }
+                    catch (Exception error) when (error is FormatException or IndexOutOfRangeException or InvalidOperationException)
+                    {
+                        ack = 1;
+                        log.Event("eap.event_rejected", new() { ["sxfy"] = SecsLog.Name(primary), ["detail"] = error.Message });
+                    }
+                    reply = new SecsMessage(primary.S, (byte)(primary.F + 1), false)
+                    {
+                        Name = primary.S == 6 ? "EventReportAcknowledge" : "AlarmReportAcknowledge", SecsItem = Item.B(ack),
+                    };
+                }
+                else
+                {
+                    log.Event("eap.unhandled_primary", new() { ["sxfy"] = SecsLog.Name(primary), ["systemBytes"] = wrapper.Id });
+                    if (!primary.ReplyExpected)
+                        continue;
+                    reply = new SecsMessage(primary.S, 0, false);
+                }
+                using (reply)
+                    if (primary.ReplyExpected)
+                        await wrapper.TryReplyAsync(reply, cancellation);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
