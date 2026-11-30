@@ -64,7 +64,7 @@ public class EquipmentHandlerTests
 
     [Theory]
     [InlineData(1, 99, 5)]
-    [InlineData(2, 41, 3)]
+    [InlineData(2, 41, 5)]
     [InlineData(64, 1, 3)]
     public void Unsupported_messages_send_S9_with_original_header(byte stream, byte function, byte expected)
     {

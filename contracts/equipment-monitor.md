@@ -1,6 +1,6 @@
 # 流片監控與 FDC 展示契約
 
-本階段為軟體模擬，不接 PLC、SECS/GEM、OPC UA 或真實 sensor。
+資料來源有兩種：預設 `EQUIPMENT_SOURCE=simulator` 為內建軟體模擬；`EQUIPMENT_SOURCE=eap` 改由 C# 模擬機台經 SECS/GEM 與 EAP 送來的事件推進（見 [EAP 事件契約](eap-events.md)）。兩者都不接 PLC、OPC UA 或真實 sensor。
 位置、片號與 24–38°C 溫度均為展示資料；不得視為真實製程門檻。
 
 ## Sensor 與位置
