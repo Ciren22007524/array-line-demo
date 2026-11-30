@@ -69,7 +69,24 @@ class Monitor:
         if self.state['run']:
             self.state['run']['running'] = False
         self.pending = []
+        self.last_command_at = self.clock()
         self.save()
+
+    def reset_demo(self, reason):
+        """公開展示用：清除產線狀態回到初始；事件履歷保留，MES 上的舊批次不再同步。"""
+        with self.lock:
+            self.state = {'settings': dict(DEFAULT_LIMITS), 'run': None, 'alarms': [],
+                          'mes': {'actual': None, 'desired': 'ACTIVE', 'error': None}}
+            self.event('DEMO_RESET', reason=reason)
+            self.last_command_at = self.clock()
+            self.save()
+
+    def reset_if_idle(self, idle_seconds):
+        with self.lock:
+            if self.state['run'] and self.clock() - self.last_command_at >= idle_seconds:
+                self.reset_demo('idle')
+                return True
+        return False
 
     def event(self, kind, **detail):
         self.pending.append((self.clock(), kind, json.dumps(detail, ensure_ascii=False)))
@@ -194,6 +211,7 @@ class Monitor:
             pending = list(self.pending)
             try:
                 self._command(name, payload)
+                self.last_command_at = self.clock()
                 if actor:
                     self.event('OPERATOR_COMMAND', command=name, actor=actor,
                                lotId=self.state['run']['lotId'] if self.state['run'] else None)
@@ -294,6 +312,15 @@ class Monitor:
             self.db.close()
 
 
+def check_demo_bind(host, environ):
+    """DEMO_MODE 不需登入，只能綁 loopback；容器內綁 0.0.0.0 需另設 DEMO_CONTAINER=1。"""
+    if environ.get('DEMO_MODE') != '1':
+        return
+    if host == '127.0.0.1' or (host == '0.0.0.0' and environ.get('DEMO_CONTAINER') == '1'):
+        return
+    raise ValueError('DEMO_MODE only binds to 127.0.0.1 (or 0.0.0.0 inside the demo container with DEMO_CONTAINER=1)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default='127.0.0.1')
@@ -304,6 +331,7 @@ def main():
     parser.add_argument('--env-file', default=str(ROOT / '.env'))
     args = parser.parse_args()
     load_environment(args.env_file)
+    check_demo_bind(args.host, os.environ)
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
     if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
@@ -316,9 +344,13 @@ def main():
                            url_scheme=urlsplit(app.config['APP_ORIGIN']).scheme)
     stopping = threading.Event()
 
+    idle_reset = app.config['PUBLIC_DEMO_IDLE_RESET'] if app.config['PUBLIC_DEMO'] else None
+
     def loop():
         while not stopping.wait(2):
             try:
+                if idle_reset:
+                    monitor.reset_if_idle(idle_reset)
                 monitor.pulse()
             except Exception as error:
                 print('Monitor pulse failed:', type(error).__name__, file=sys.stderr)
@@ -326,6 +358,11 @@ def main():
     worker = threading.Thread(target=loop, daemon=True)
     worker.start()
     print(f'Equipment monitor: http://{args.host}:{args.port} (SIMULATION ONLY)', flush=True)
+    if app.config['PUBLIC_DEMO']:
+        print(f'*** PUBLIC DEMO: no login, shared simulated line, idle reset after {idle_reset}s; '
+              f'frontend origins {app.config["PUBLIC_DEMO_ORIGINS"]} ***', flush=True)
+    if app.config['DEMO_MODE']:
+        print(f'*** DEMO MODE: SSO disabled, operator actions recorded as demo-operator. Open {app.config["APP_ORIGIN"]} ***', flush=True)
     try:
         server.run()
     except KeyboardInterrupt:
