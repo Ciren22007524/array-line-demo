@@ -67,6 +67,12 @@ S7F5 下載內容計算 SHA-256 比對；不通過就不送 START，並發布 `R
 `jam`、`measurement`（S04 回報 38.0）、`disconnect`（斷開 HSMS 並 15 秒內不接受連線）、`recipe-tamper`、`clear`；`GET /state` 查看機台狀態。
 eap 模式下，監控畫面的故障按鈕會轉送到這裡。
 
+### Docker
+
+`Dockerfile.equipment`、`Dockerfile.eap`（.NET 10 SDK 建置、ASP.NET runtime 執行、非 root）。
+根目錄的 `compose.demo.yaml` 以這兩個映像加上 mosquitto 組成整套展示；HSMS、MQTT、EAP 指令與故障注入都只在 compose 內部網路，
+只有監控畫面發布到主機的 127.0.0.1:8082。
+
 ## 測試
 
 ```sh
