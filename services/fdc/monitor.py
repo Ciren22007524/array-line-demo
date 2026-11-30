@@ -46,10 +46,12 @@ class MesClient:
 
 
 class Monitor:
-    def __init__(self, database, mes, clock=time.time):
+    def __init__(self, database, mes, clock=time.time, source=None):
+        """source 為 None 時使用內建模擬器（預設）；EapEventSource 時改由 EAP 事件推進產線。"""
         self.lock = threading.RLock()
         self.clock = clock
         self.mes = mes
+        self.source = source
         self.db = sqlite3.connect(database, check_same_thread=False)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=FULL')
@@ -194,13 +196,76 @@ class Monitor:
             self.state['mes']['desired'] = 'COMPLETED'
             self.event('RUN_COMPLETE', lotId=run['lotId'])
 
+    def apply_eap_events(self):
+        """把 EAP 事件套用到目前批次；位置、量測與心跳都來自事件，FDC 判斷沿用同一套規則。"""
+        run = self.state['run']
+        now = self.clock()
+        for item in self.source.drain():
+            kind = item['kind']
+            if kind in ('REJECTED', 'EAP_RESTARTED', 'SEQ_GAP'):
+                self.event('EAP_' + kind if kind != 'EAP_RESTARTED' else kind,
+                           **{k: v for k, v in item.items() if k != 'kind'})
+                continue
+            if kind in ('STATUS', 'CONNECTION'):
+                connected = item.get('state') == 'ONLINE' if kind == 'STATUS' else bool(item.get('connected'))
+                self.event('EAP_' + kind, connected=connected, epoch=item.get('epoch'))
+                # 斷線不推測位置；心跳停止後由既有的 SENSOR_STALE 規則判斷。
+                if run and not connected:
+                    run['connected'] = False
+                elif run and kind == 'CONNECTION':
+                    run['connected'], run['lastSeen'] = True, now
+                continue
+            if not run:
+                continue
+            if kind == 'HEARTBEAT':
+                run['connected'], run['lastSeen'] = True, now
+                continue
+            if kind in ('ALARM_SET', 'ALARM_CLEAR'):
+                self.event('EQUIPMENT_' + kind, alid=item.get('alid'), alarmText=item.get('alarmText'))
+                if kind == 'ALARM_SET':
+                    self.alarm('EQUIPMENT_ALARM', f"機台警報 {item.get('alarmText')}（ALID {item.get('alid')}）")
+                continue
+            if item.get('lotId') not in (None, '', run['lotId']):
+                continue  # 其他批次的事件不套用到目前畫面上的批次
+            run['lastSeen'] = now
+            if kind == 'SENSOR':
+                wafer = next((w for w in run['wafers'] if w['id'] == item.get('waferId')), None)
+                sensor = next((i for i, s in enumerate(SENSORS) if s['id'] == item.get('sensorId')), None)
+                if wafer is None or sensor is None or item.get('edge') not in ('ON', 'OFF'):
+                    self.event('EAP_REJECTED', reason='unknown_wafer_or_sensor', eventId=item.get('eventId'))
+                    continue
+                # 偶數為 sensor ON；離開 sensor 為站間搬送；離開最後一站即出料。
+                position = sensor * 2 if item['edge'] == 'ON' else sensor * 2 + 1
+                wafer['position'] = 12 if position >= 11 else position
+                wafer['completed'] = wafer['position'] >= 12
+                wafer['since'] = now
+                self.event('SENSOR', waferId=wafer['id'], sensorId=item['sensorId'], edge=item['edge'])
+            elif kind == 'MEASUREMENT' and isinstance(item.get('value'), (int, float)):
+                run['measurement'] = {'value': float(item['value']), 'unit': item.get('unit') or '°C', 'at': now,
+                                      'waferId': item.get('waferId')}
+                self.event('MEASUREMENT', **run['measurement'])
+                if measurement(run['measurement']['value'], self.state['settings']):
+                    self.alarm('MEASUREMENT_LIMIT', '展示溫度超出設定上下限', item.get('waferId'))
+            elif kind in ('PROCESS_STARTED', 'PROCESS_STATE'):
+                self.event('EAP_' + kind, processState=item.get('processState'), ppid=item.get('ppid'))
+        # 全部出料後才完成；若仍有待複判異常或 release 尚未同步，等人工 release 完成後再完成，不覆蓋 hold。
+        mes = self.state['mes']
+        if (run and all(w['completed'] for w in run['wafers']) and mes['desired'] == 'ACTIVE'
+                and not mes.get('releaseRequested') and not any(not a['resolvedAt'] for a in self.state['alarms'])):
+            run['running'] = False
+            self.state['mes']['desired'] = 'COMPLETED'
+            self.event('RUN_COMPLETE', lotId=run['lotId'])
+
     def pulse(self):
         with self.lock:
+            if self.source is not None:
+                self.apply_eap_events()
             # A connected paused simulator still emits heartbeat, but never moves a wafer.
-            if self.state['run'] and self.state['run']['connected']:
+            elif self.state['run'] and self.state['run']['connected']:
                 self.state['run']['lastSeen'] = self.clock()
             self.evaluate()
-            self.step()
+            if self.source is None:
+                self.step()
             self.save()  # persist hold intent before any MES network operation
             self.synchronize()
             self.save()
@@ -263,6 +328,8 @@ class Monitor:
             run['running'] = False
             self.event('PAUSE')
         elif name == 'fault':
+            if self.source is not None:
+                raise Conflict('目前資料來源為 EAP：模擬故障需在機台端注入')
             fault = payload.get('type')
             if fault not in ('jam', 'measurement', 'disconnect', 'clear'):
                 raise ValueError('Unknown fault')
@@ -301,7 +368,7 @@ class Monitor:
         with self.lock:
             result = deepcopy(self.state)
             result['now'] = self.clock()
-            result['mode'] = 'SIMULATION'
+            result['mode'] = 'SIMULATION' if self.source is None else 'EAP'
             result['layout'] = deepcopy(SENSORS)
             result['events'] = [dict(json.loads(row[3]), id=row[0], at=row[1], kind=row[2])
                                 for row in self.db.execute('SELECT id,at,kind,detail FROM events ORDER BY id DESC LIMIT 80')]
@@ -335,7 +402,16 @@ def main():
     Path(args.database).resolve().parent.mkdir(parents=True, exist_ok=True)
     if len(os.environ.get('MES_SERVICE_TOKEN', '')) < 32:
         raise ValueError('MES_SERVICE_TOKEN must contain at least 32 characters')
-    monitor = Monitor(args.database, MesClient(args.mes_url))
+    source = None
+    if os.environ.get('EQUIPMENT_SOURCE', 'simulator') == 'eap':
+        from eap_source import EapEventSource, start_mqtt
+        source = EapEventSource()
+        host, _, port = os.environ.get('MQTT_BROKER', '127.0.0.1:1883').partition(':')
+        start_mqtt(source, host, int(port or 1883))
+        print(f'Equipment source: EAP via MQTT {host}:{port or 1883} ({source.events_topic})', flush=True)
+    elif os.environ.get('EQUIPMENT_SOURCE', 'simulator') != 'simulator':
+        raise ValueError('EQUIPMENT_SOURCE must be simulator or eap')
+    monitor = Monitor(args.database, MesClient(args.mes_url), source=source)
     from web import create_app
     from waitress import create_server
     from urllib.parse import urlsplit

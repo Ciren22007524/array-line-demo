@@ -77,7 +77,7 @@ DEMO MODE 不經 SSO，人工操作記錄為 `demo-operator`，只綁本機 loop
 | 路徑 | 責任與現況 |
 | --- | --- |
 | `services/mes` | MES：健康檢查、批次、片號、過站、hold／release 與履歷（Java 25＋SQLite）。 |
-| `services/eap` | EAP 與模擬機台（C#／.NET 10）：HSMS 連線、GEM 通訊建立、狀態變數讀取、心跳與斷線重連，見 [EAP README](services/eap/README.md)。目前尚未接上 FDC。 |
+| `services/eap` | EAP 與模擬機台（C#／.NET 10）：HSMS 連線與重連、GEM 動態事件報告、S6F11／S5F1 轉成 JSON 經 MQTT 送給 monitor（`EQUIPMENT_SOURCE=eap`），見 [EAP README](services/eap/README.md)。 |
 | `services/fdc` | monitor：機台模擬、FDC 規則、MES 同步與監控 HTTP 服務（Python 3.11+、Flask）。 |
 | `simulator` | 三片六站流片、sensor ON/OFF、卡片／超限／斷線模擬與站位標籤設定。 |
 | `apps` | 同源監控畫面，追蹤片號、sensor、FDC 與事件。 |
