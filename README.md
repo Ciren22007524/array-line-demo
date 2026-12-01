@@ -1,5 +1,8 @@
 # array-line-demo
 
+[![Main app](https://github.com/Ciren22007524/array-line-demo/actions/workflows/main-app.yml/badge.svg)](https://github.com/Ciren22007524/array-line-demo/actions/workflows/main-app.yml)
+[![EAP (.NET)](https://github.com/Ciren22007524/array-line-demo/actions/workflows/eap.yml/badge.svg)](https://github.com/Ciren22007524/array-line-demo/actions/workflows/eap.yml)
+
 以軟體模擬 TFT Array 產線：**機台 sensor 事件 → FDC 異常判斷 → MES 自動 hold → 人工複判 release** 的異常處理閉環。
 
 所有機台、片號、配方與量測都是展示資料，不連接真實設備。
