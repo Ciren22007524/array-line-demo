@@ -76,6 +76,8 @@ def main():
         step('公開展示共用同一條產線：先重置')
         call('/api/commands/reset', {})
 
+    # EAP 模式：上一批出料、MES COMPLETED 後，機台要再一個週期才回到待機；在那之前開工會被拒絕。
+    wait('equipment idle', lambda s: (s.get('equipment') or {}).get('processState') in (None, 'IDLE'))
     step('建立展示批次，MES 建立批次與片號')
     call('/api/commands/new', {})
     state = wait('MES lot ACTIVE', lambda s: s['mes']['actual'] == 'ACTIVE')
