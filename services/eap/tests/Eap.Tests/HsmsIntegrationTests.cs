@@ -132,6 +132,42 @@ public sealed class HsmsIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Connects_when_equipment_host_is_a_name()
+    {
+        // Docker Compose 傳的是服務名稱（equipment），不是 IP；secs4net 只吃 IP，要先解析。
+        StartEquipment();
+        StartEap(Options() with { EquipmentHost = "localhost" });
+        await link.WaitOnlineAsync().WaitAsync(Wait);
+
+        Assert.True(equipment!.State.Communicating);
+    }
+
+    [Fact]
+    public async Task Unresolvable_host_retries_instead_of_crashing()
+    {
+        StartEap(Options() with { EquipmentHost = "no-such-equipment.invalid" });
+        await Until(() => Events(eapLog, "eap.resolve_failed").Count() >= 2, "two failed lookups");
+
+        Assert.NotEmpty(Events(eapLog, "eap.reconnect_wait"));
+        Assert.False(running.IsCompleted);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", "127.0.0.1")]
+    [InlineData("::1", "::1")]
+    [InlineData("localhost", "127.0.0.1")]
+    public async Task Resolve_returns_an_ip_address(string host, string expected)
+    {
+        Assert.Equal(expected, await EquipmentLink.ResolveAsync(host));
+    }
+
+    [Fact]
+    public async Task Resolve_returns_null_for_unknown_host()
+    {
+        Assert.Null(await EquipmentLink.ResolveAsync("no-such-equipment.invalid"));
+    }
+
+    [Fact]
     public async Task Reconnect_wait_doubles_up_to_the_limit_without_equipment()
     {
         StartEap();

@@ -222,6 +222,8 @@ class Monitor:
                 elif run and kind == 'CONNECTION':
                     run['connected'], run['lastSeen'] = True, now
                 continue
+            if kind in ('PROCESS_STARTED', 'PROCESS_STATE'):
+                self.track_equipment(kind, item)
             if not run:
                 continue
             if kind == 'HEARTBEAT':
@@ -346,7 +348,15 @@ class Monitor:
             if self.source is not None:
                 # 第一次開工走 RMS 檢查＋S2F41 START；hold 後繼續則送 RESUME。
                 command = 'resume' if run.get('equipmentStarted') else 'start'
-                self.eap_command('/commands/' + command, {'lotId': run['lotId']}, already_ok=True)
+                equipment = self.state.get('equipment') or {}
+                busy_lot = equipment.get('lotId')
+                if (command == 'start' and equipment.get('processState') not in (None, 'IDLE')
+                        and busy_lot not in (None, run['lotId'])):
+                    raise Conflict(f'機台仍在處理上一批（{busy_lot}），請等機台回到待機再開始')
+                # HCACK 5（已在執行）只有在確認機台跑的就是這一批時才算完成，例如上次回覆遺失後重送；
+                # 否則機台可能還在跑上一批，當成成功會讓畫面顯示已開始、實際卻沒有流片。
+                already_ok = command == 'resume' or busy_lot == run['lotId']
+                self.eap_command('/commands/' + command, {'lotId': run['lotId']}, already_ok=already_ok)
                 run['equipmentStarted'] = True
             # Operator pause time is not machine dwell time. Fresh window on explicit resume.
             for wafer in run['wafers']:
@@ -404,6 +414,17 @@ class Monitor:
             self.event('RELEASE_REQUEST', reason=reason.strip())
         else:
             raise ValueError('Unknown command')
+
+    def track_equipment(self, kind, item):
+        """記錄機台目前在跑哪一批；PROCESS_STATE 報告不帶批號，回到 IDLE 時才清掉。"""
+        equipment = self.state.setdefault('equipment', {'processState': None, 'lotId': None})
+        if kind == 'PROCESS_STARTED':
+            equipment['lotId'] = item.get('lotId') or None
+            equipment['processState'] = item.get('processState') or 'EXECUTING'
+        elif item.get('processState'):
+            equipment['processState'] = item['processState']
+            if item['processState'] == 'IDLE':
+                equipment['lotId'] = None
 
     def eap_command(self, path, body, already_ok=False):
         """呼叫 EAP 指令 HTTP；機台拒絕（HCACK≠0）或 RMS 未通過時以 409 回報原因。"""

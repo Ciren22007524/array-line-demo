@@ -206,6 +206,39 @@ class EapSourceTest(unittest.TestCase):
         self.assertIn('HCACK 2', str(raised.exception))
         self.assertTrue(self.monitor.snapshot()['run']['running'])  # 失敗的指令不改變狀態
 
+    def test_start_waits_until_equipment_finishes_the_previous_lot(self):
+        # 上一批出料、MES COMPLETED 後，機台要到下一個 tick 才回到 IDLE；這段期間開工會被機台以 HCACK 5 拒絕。
+        previous = self.start()
+        self.assertEqual(self.replay()['mes']['actual'], 'COMPLETED')
+        self.monitor.command('new', {}, actor='usr_test')
+        with self.assertRaises(Conflict) as raised:
+            self.monitor.command('start', {}, actor='usr_test')
+        self.assertIn(previous, str(raised.exception))
+        self.assertNotIn(('/commands/start', {'lotId': self.monitor.snapshot()['run']['lotId']}), self.eap.calls)
+        self.assertFalse(self.monitor.snapshot()['run']['running'])
+
+        self.send('PROCESS_STATE', processState='IDLE')
+        self.pulse()
+        self.monitor.command('start', {}, actor='usr_test')
+        self.assertTrue(self.monitor.snapshot()['run']['running'])
+
+    def test_already_executing_counts_as_started_only_for_the_same_lot(self):
+        self.monitor.command('new', {}, actor='usr_test')
+        lot = self.monitor.snapshot()['run']['lotId']
+        busy = (409, {'error': 'equipment_rejected', 'hcack': 5, 'reason': 'already executing'})
+        # 機台狀態未知時，HCACK 5 不能當成功：可能是別批還在跑。
+        self.eap.replies['/commands/start'] = [busy]
+        with self.assertRaises(Conflict) as raised:
+            self.monitor.command('start', {}, actor='usr_test')
+        self.assertIn('HCACK 5', str(raised.exception))
+        self.assertFalse(self.monitor.snapshot()['run'].get('equipmentStarted'))
+        # 上次回覆遺失、機台其實已開始這一批：重送收到 HCACK 5 視為完成。
+        self.send('PROCESS_STARTED', lotId=lot, ppid='PH-DEMO-A')
+        self.pulse()
+        self.eap.replies['/commands/start'] = [busy]
+        self.monitor.command('start', {}, actor='usr_test')
+        self.assertTrue(self.monitor.snapshot()['run']['running'])
+
     def test_rms_failure_blocks_start_and_requests_hold(self):
         self.monitor.command('new', {}, actor='usr_test')
         self.lot = self.monitor.snapshot()['run']['lotId']

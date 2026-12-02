@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Eap.Contracts;
 using Microsoft.Extensions.Options;
 using Secs4Net;
@@ -89,12 +91,40 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log, IEventSink? s
         }
     }
 
+    /// <summary>
+    /// 把機台位址轉成 IP 字串；secs4net 只接受 IP，Docker Compose 等環境給的是主機名稱（例如 <c>equipment</c>）。
+    /// 每次連線前重新解析，機台容器重啟換 IP 時仍連得到。查不到時回傳 null。
+    /// </summary>
+    public static async Task<string?> ResolveAsync(string host, CancellationToken cancellation = default)
+    {
+        if (IPAddress.TryParse(host, out var literal))
+            return literal.ToString();
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync(host, cancellation);
+            // 模擬機台只監聽 IPv4，有 IPv4 就優先使用。
+            var chosen = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses.FirstOrDefault();
+            return chosen?.ToString();
+        }
+        catch (SocketException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>建立一次 HSMS 連線並維持到中斷為止；回傳是否曾完成交握（用來重設退避時間）。</summary>
     private async Task<bool> ConnectOnceAsync(CancellationToken cancellation)
     {
+        var address = await ResolveAsync(options.EquipmentHost, cancellation);
+        if (address is null)
+        {
+            // 機台容器還沒起來時 DNS 可能暫時查不到，視為這次連線失敗，交給重連退避。
+            log.Event("eap.resolve_failed", new() { ["host"] = options.EquipmentHost, ["attempt"] = ConnectAttempts });
+            return false;
+        }
         var secs = Options.Create(new SecsGemOptions
         {
-            DeviceId = options.DeviceId, IsActive = true, IpAddress = options.EquipmentHost, Port = options.EquipmentPort,
+            DeviceId = options.DeviceId, IsActive = true, IpAddress = address, Port = options.EquipmentPort,
             T3 = (int)options.T3.TotalMilliseconds, LinkTestInterval = (int)options.LinkTestInterval.TotalMilliseconds,
             // 重連時間由本類別控制；函式庫內建的 T5 重試設很長，連線失敗時直接丟棄重建。
             T5 = (int)TimeSpan.FromMinutes(10).TotalMilliseconds,
