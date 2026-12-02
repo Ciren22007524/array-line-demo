@@ -1,5 +1,8 @@
 # array-line-demo
 
+[![Main app](https://github.com/Ciren22007524/array-line-demo/actions/workflows/main-app.yml/badge.svg)](https://github.com/Ciren22007524/array-line-demo/actions/workflows/main-app.yml)
+[![EAP (.NET)](https://github.com/Ciren22007524/array-line-demo/actions/workflows/eap.yml/badge.svg)](https://github.com/Ciren22007524/array-line-demo/actions/workflows/eap.yml)
+
 以軟體模擬 TFT Array 產線：**模擬機台 ⇄ SECS/GEM ⇄ EAP → FDC → MES** 的異常處理閉環。
 機台事件經 EAP 轉成標準事件，FDC 判定異常後自動要求 MES hold，人工複判後 release。
 
