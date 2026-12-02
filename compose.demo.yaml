@@ -1,7 +1,12 @@
 # 本機展示：不需 .env、SSO 或 TLS。啟動：docker compose -f compose.demo.yaml up --build
 # 開啟 http://127.0.0.1:8082（只發布到本機 loopback）。停止：Ctrl+C 或 docker compose -f compose.demo.yaml down
-# 下方 service token 是公開的展示值，只供 MES 與 monitor 在 compose 內部網路互相驗證，不可用於其他環境。
-x-demo-token: &demo-token demo-only-service-token-not-a-secret-0001
+#
+# 預設 EQUIPMENT_SOURCE=eap：C# 模擬機台 ⇄ SECS/GEM ⇄ C# EAP → MQTT → monitor（FDC）→ MES。
+# 改用內建 Python 模擬器：EQUIPMENT_SOURCE=simulator docker compose -f compose.demo.yaml up --build
+#
+# 下方 token 都是公開的展示值，只供 compose 內部網路的服務互相驗證，不可用於其他環境。
+x-mes-token: &mes-token demo-only-service-token-not-a-secret-0001
+x-eap-token: &eap-token demo-only-eap-token-not-a-secret-00000001
 
 services:
   mes:
@@ -10,7 +15,7 @@ services:
       dockerfile: services/mes/Dockerfile
     environment:
       MES_DB_PATH: /data/mes.sqlite
-      MES_SERVICE_TOKEN: *demo-token
+      MES_SERVICE_TOKEN: *mes-token
     volumes:
       - demo-mes-data:/data
     init: true
@@ -18,20 +23,45 @@ services:
     tmpfs:
       - /tmp
 
+  mosquitto:
+    image: eclipse-mosquitto:2.0.18
+    # 映像內建的無驗證設定；broker 只在 compose 內部網路，不發布到主機。
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+
+  equipment:
+    build:
+      context: services/eap
+      dockerfile: Dockerfile.equipment
+    init: true
+
+  eap:
+    build:
+      context: services/eap
+      dockerfile: Dockerfile.eap
+    depends_on: [equipment, mosquitto]
+    environment:
+      EAP_SERVICE_TOKEN: *eap-token
+    init: true
+
   monitor:
     build:
       context: .
       dockerfile: services/fdc/Dockerfile
     ports:
       - "127.0.0.1:8082:8082"
-    depends_on: [mes]
+    depends_on: [mes, eap]
     environment:
       DEMO_MODE: "1"
       # 容器內需綁 0.0.0.0 才能接受埠口轉發；主機端只發布到 127.0.0.1。
       DEMO_CONTAINER: "1"
       APP_ORIGIN: http://127.0.0.1:8082
-      MES_SERVICE_TOKEN: *demo-token
+      MES_SERVICE_TOKEN: *mes-token
       PYTHON_DOTENV_DISABLED: "1"
+      EQUIPMENT_SOURCE: ${EQUIPMENT_SOURCE:-eap}
+      MQTT_BROKER: mosquitto:1883
+      EAP_URL: http://eap:8085
+      EAP_SERVICE_TOKEN: *eap-token
+      EQUIPMENT_CONTROL_URL: http://equipment:8084
     volumes:
       - demo-monitor-data:/data
     init: true

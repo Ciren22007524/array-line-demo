@@ -235,6 +235,23 @@
 - `tests/eap_mode.py`（13 項）：指令轉送與 HCACK 處理、RMS 失敗 hold、FDC hold 自動暫停、故障轉送。
 - 實際串起 Java MES、mosquitto、C# 機台與 EAP、Python monitor：量測超限、機台斷線、配方竄改三個情境以 `tests/demo_scenario.py` 全部跑完。
 
+## 整合展示
+
+**新增**
+- `compose.demo.yaml` 預設啟動整套：MES、mosquitto、C# 模擬機台、C# EAP 與 monitor（`EQUIPMENT_SOURCE=eap`）；
+  `EQUIPMENT_SOURCE=simulator` 切回內建模擬器。
+- `services/eap/Dockerfile.equipment`、`Dockerfile.eap`。
+- README 架構圖改為含 EAP 的版本，新增 SECS/GEM 訊息流程圖、EAP 設計重點與 demo GIF（`docs/demo.gif`）。
+
+**設計考量**
+- 只有監控畫面發布到主機 loopback；HSMS、MQTT、EAP 指令與故障注入都只在 compose 內部網路。
+- compose 中的 service token 都是公開的展示值。
+
+**驗證**
+- README 與文件中的 Mermaid 圖以 mermaid 11.4.0 實際渲染確認語法。
+- 兩個 Dockerfile 的 `dotnet publish` 與容器啟動參數在本機以相同指令執行確認；GIF 由 Playwright 操作實際整套服務錄製。
+- CI 設定兩個步驟實際建置映像並跑 compose 端到端（EAP 模式三個情境、模擬器模式一個情境）。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。
