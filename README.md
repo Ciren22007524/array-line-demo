@@ -159,9 +159,16 @@ sequenceDiagram
 | `apps` | 同源監控畫面，追蹤片號、sensor、FDC 與事件。 |
 | `contracts` | MES API 與監控事件契約。 |
 | `demo` | MES 展示腳本，全部使用明確標示的測試資料。 |
-| `services/defect-inspection` | 預留：接機台結果，提供片級缺陷紀錄與分布。 |
-| `services/analytics` | 預留：結合缺陷與 MES 履歷做統計。 |
-| `services/follow-up` | 預留：放行後追蹤、證據關聯與複判。 |
+
+## 後續規劃
+
+目前完成的是「異常判斷 → hold → 人工複判 → release」這段閉環。之後預計往放行後的品質分析延伸，`services/` 下已預留對應目錄：
+
+| 規劃 | 內容 |
+| --- | --- |
+| 缺陷檢查（`services/defect-inspection`） | 接收機台檢查結果，記錄片級缺陷與分布 |
+| 統計分析（`services/analytics`） | 結合缺陷紀錄與 MES 履歷做統計 |
+| 放行後追蹤（`services/follow-up`） | release 之後持續追蹤，關聯證據並支援再次複判 |
 
 ## 詳細文件
 
