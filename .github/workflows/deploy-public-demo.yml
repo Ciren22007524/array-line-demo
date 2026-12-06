@@ -1,0 +1,67 @@
+name: Deploy public demo
+# 手動部署線上公開展示：後端 Cloudflare Containers（Worker＋容器映像）、前端 Cloudflare Pages。
+# 需要 repository secrets：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID。步驟說明見 docs/public-demo.md。
+on:
+  workflow_dispatch:
+    inputs:
+      api_origin:
+        description: 後端網址，例如 https://array-demo-api.<子網域>.workers.dev
+        required: true
+      frontend_origin:
+        description: 前端網址
+        required: true
+        default: https://array-demo.pages.dev
+      pages_project:
+        description: Cloudflare Pages 專案名稱
+        required: true
+        default: array-demo
+permissions:
+  contents: read
+concurrency:
+  group: deploy-public-demo
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      API_ORIGIN: ${{ inputs.api_origin }}
+      FRONTEND_ORIGIN: ${{ inputs.frontend_origin }}
+      PAGES_PROJECT: ${{ inputs.pages_project }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check inputs and secrets
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets"; exit 1; }
+          for value in "$API_ORIGIN" "$FRONTEND_ORIGIN"; do
+            [[ "$value" =~ ^https://[a-z0-9.-]+$ ]] || { echo "Origins must look like https://host (no path): $value"; exit 1; }
+          done
+          [[ "$PAGES_PROJECT" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid Pages project name"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Deploy backend (Worker + container image)
+        working-directory: cloudflare/public-demo
+        run: |
+          npm ci
+          npx wrangler deploy --containers-rollout immediate \
+            --var "API_ORIGIN:$API_ORIGIN" --var "FRONTEND_ORIGINS:$FRONTEND_ORIGIN"
+      - name: Deploy frontend (Cloudflare Pages)
+        run: |
+          python scripts/build_pages.py "$API_ORIGIN"
+          cd cloudflare/public-demo
+          npx wrangler pages project create "$PAGES_PROJECT" --production-branch main || echo "Pages project already exists"
+          npx wrangler pages deploy ../../build/pages --project-name "$PAGES_PROJECT" --branch main --commit-dirty=true
+      - name: Smoke test the deployed demo
+        # 第一次部署時容器需要幾分鐘才會啟動；demo_scenario 會先等待 /health。
+        run: |
+          for attempt in 1 2 3; do
+            python tests/demo_scenario.py "$API_ORIGIN" "$FRONTEND_ORIGIN" --scenario measurement && exit 0
+            echo "attempt $attempt failed; waiting for the container to start"; sleep 60
+          done
+          exit 1
