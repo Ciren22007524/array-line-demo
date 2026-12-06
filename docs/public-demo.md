@@ -25,6 +25,21 @@ flowchart LR
 
 這是展示環境：資料會被重置、可被任何訪客操作，不保存任何個人資料。正式站的 SSO 版本不受影響。
 
+## 用 GitHub Actions 部署（建議）
+
+本機不需要 Docker：映像在 GitHub Actions 的 runner 上建置。
+
+1. Cloudflare 帳號啟用 Workers 付費方案（Containers 需要）。
+2. 在 Cloudflare 建立 API token：以「Edit Cloudflare Workers」範本為基礎，另外加上 Cloudflare Pages: Edit
+   （權限清單中若有 Containers 也設為 Edit），並記下 Account ID。
+3. GitHub repo → Settings → Secrets and variables → Actions，新增 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`。
+4. Actions → **Deploy public demo** → Run workflow，填入：
+   - `api_origin`：`https://array-demo-api.<你的子網域>.workers.dev`（子網域在 Dashboard → Workers & Pages 右側）
+   - `frontend_origin`：`https://array-demo.pages.dev`（若 Pages 專案名稱被占用，改用實際網址並重新執行）
+5. workflow 會依序部署後端、建立並部署 Pages，最後對線上網址跑一次 demo 情境確認。
+
+以下為在本機手動部署的方式。
+
 ## 部署步驟
 
 需求：Cloudflare 帳號且啟用 Workers 付費方案（Containers 需要）、本機 Docker（wrangler 用它建置映像）、Node.js 22、Python 3。
