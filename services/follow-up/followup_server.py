@@ -14,7 +14,7 @@ import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
 from flask import request
-from service import Client, bad_request, create_service_app, json_body, serve, service_token
+from service import Client, bad_request, create_service_app, every, iso_cutoff, json_body, retention_days, serve, service_token
 from followup import Store, Tracker
 
 CHECK_SECONDS = 10
@@ -63,6 +63,7 @@ def main():
     mes_token = os.environ.get('MES_SERVICE_TOKEN', '')
     if len(mes_token) < 32:
         raise SystemExit('MES_SERVICE_TOKEN 至少需要 32 個字元')
+    days = retention_days('FOLLOW_UP_RETENTION_DAYS', 180)
     Path(args.database).parent.mkdir(parents=True, exist_ok=True)
     tracker = Tracker(Store(args.database), Client(args.defects_url, token), Client(args.analytics_url, token),
                       Client(args.mes_url, mes_token, form=True))
@@ -76,6 +77,12 @@ def main():
                 print('Follow-up check failed:', type(error).__name__, error, file=sys.stderr, flush=True)
 
     threading.Thread(target=loop, daemon=True).start()
+    if days:
+        def prune():
+            removed = tracker.store.prune(iso_cutoff(days))
+            if removed:
+                print(f'Follow-up retention: removed {removed} closed cases older than {days} days', flush=True)
+        every(3600, prune, 'follow-up-retention')
     serve(create_app(tracker, token), args.host, args.port)
 
 

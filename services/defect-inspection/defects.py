@@ -126,6 +126,13 @@ class Store:
             self.db.execute('CREATE INDEX IF NOT EXISTS inspections_wafer ON inspections(wafer_id, seq)')
             self.db.execute('PRAGMA user_version=1')
 
+    def prune(self, cutoff, limit=5000):
+        """刪除 received_at 早於 cutoff（ISO 字串）的檢查紀錄，每次最多 limit 筆；回傳刪除筆數。"""
+        with self.lock, self.db:
+            return self.db.execute('DELETE FROM inspections WHERE seq IN '
+                                   '(SELECT seq FROM inspections WHERE received_at<? ORDER BY seq LIMIT ?)',
+                                   (cutoff, limit)).rowcount
+
     @staticmethod
     def _record(row):
         return {'seq': row[0], 'inspectionId': row[1], 'equipmentId': row[2], 'lotId': row[3], 'waferId': row[4],

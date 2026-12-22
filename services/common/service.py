@@ -4,10 +4,13 @@
 - 錯誤一律回 `{"error": "代碼", "message": "說明"}`，與 MES 相同。
 - 呼叫其他內部服務不經代理（ProxyHandler({})），逾時短，失敗以 Unavailable 回報。
 """
+from datetime import datetime, timedelta, timezone
 import hmac
 import json
 import os
 import re
+import sys
+import threading
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
@@ -145,3 +148,38 @@ class Client:
 def serve(app, host, port):
     from waitress import serve as waitress_serve
     waitress_serve(app, host=host, port=port, threads=4, ident=None)
+
+
+PRUNE_BATCH = 5000
+
+
+def retention_days(name, default):
+    """保留天數：0 代表永久保留；其他值須為 1–3650。"""
+    raw = os.environ.get(name, str(default))
+    try:
+        days = int(raw)
+    except ValueError:
+        raise SystemExit(f'{name} 須為整數天數') from None
+    if not 0 <= days <= 3650:
+        raise SystemExit(f'{name} 須為 0（永久保留）或 1–3650')
+    return days
+
+
+def iso_cutoff(days, now=None):
+    """與 utc_now 同格式（毫秒、Z）的切點字串，可直接以字串比較。"""
+    now = now or datetime.now(timezone.utc)
+    return (now - timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+
+
+def every(seconds, action, name):
+    """背景定期執行；啟動時先跑一次。失敗只記錄，下個週期重試。"""
+    def loop():
+        stop = threading.Event()
+        while True:
+            try:
+                action()
+            except Exception as error:
+                print(f'{name} failed:', type(error).__name__, error, file=sys.stderr, flush=True)
+            if stop.wait(seconds):
+                return
+    threading.Thread(target=loop, daemon=True, name=name).start()

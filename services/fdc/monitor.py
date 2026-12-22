@@ -48,7 +48,8 @@ class MesClient:
 
 
 class Monitor:
-    def __init__(self, database, mes, clock=time.time, source=None, eap=None, control=None, quality=None):
+    def __init__(self, database, mes, clock=time.time, source=None, eap=None, control=None, quality=None,
+                 retention_days=0):
         """source 為 None 時使用內建模擬器（預設）；EapEventSource 時改由 EAP 事件推進產線，
         eap 為 EAP 指令 HTTP，control 為機台的展示用故障注入介面。
         quality 為品質服務的 HTTP 用戶端：{'defects': 缺陷檢查, ...}；未設定的服務不轉送。"""
@@ -59,6 +60,9 @@ class Monitor:
         self.eap = eap
         self.control = control
         self.quality = quality or {}
+        # 保留天數：0 永久保留；否則每小時刪除較舊的事件與設備狀態轉換（每次最多 5000 筆）。
+        self.retention_days = retention_days
+        self.pruned_at = None
         self.outbox_pending = []
         self.outbox_retry_at = 0.0
         self.pause_requested = False
@@ -134,6 +138,24 @@ class Monitor:
         self.state_pending.append((current, reason, self.clock()))
         if previous is None or previous['state'] != current:
             self.event('EQUIPMENT_STATE', state=current, reason=reason, previous=previous and previous['state'])
+
+    def prune(self, force=False, limit=5000):
+        """刪除超過保留天數的事件與設備狀態轉換。設備狀態保留跨越切點的最後一筆，時間軸起點才正確。"""
+        now = self.clock()
+        if not self.retention_days or (not force and self.pruned_at is not None and now - self.pruned_at < 3600):
+            return None
+        self.pruned_at = now
+        cutoff = now - self.retention_days * 86400
+        with self.db:
+            events = self.db.execute('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE at<? ORDER BY id LIMIT ?)',
+                                     (cutoff, limit)).rowcount
+            anchor = self.db.execute('SELECT MAX(id) FROM equipment_states WHERE started_at<=?', (cutoff,)).fetchone()[0]
+            states = self.db.execute('DELETE FROM equipment_states WHERE id IN (SELECT id FROM equipment_states '
+                                     'WHERE id<? ORDER BY id LIMIT ?)', (anchor or 0, limit)).rowcount
+        if events or states:
+            self.event('RETENTION_PRUNED', days=self.retention_days, events=events, equipmentStates=states)
+            self.save()
+        return {'events': events, 'equipmentStates': states}
 
     def equipment_states(self, window=3600):
         now = self.clock()
@@ -406,6 +428,7 @@ class Monitor:
             self.flush_outbox()
             self.track_state()
             self.save()
+            self.prune()
 
     def command(self, name, payload, actor=None):
         with self.lock:
@@ -629,7 +652,14 @@ def main():
     elif os.environ.get('EQUIPMENT_SOURCE', 'simulator') != 'simulator':
         raise ValueError('EQUIPMENT_SOURCE must be simulator or eap')
     quality = quality_clients(os.environ)
-    monitor = Monitor(args.database, MesClient(args.mes_url), source=source, eap=eap, control=control, quality=quality)
+    try:
+        retention = int(os.environ.get('MONITOR_RETENTION_DAYS', '30'))
+    except ValueError:
+        raise SystemExit('MONITOR_RETENTION_DAYS 須為整數天數') from None
+    if not 0 <= retention <= 3650:
+        raise SystemExit('MONITOR_RETENTION_DAYS 須為 0（永久保留）或 1–3650')
+    monitor = Monitor(args.database, MesClient(args.mes_url), source=source, eap=eap, control=control, quality=quality,
+                      retention_days=retention)
     from web import create_app
     from waitress import create_server
     from urllib.parse import urlsplit

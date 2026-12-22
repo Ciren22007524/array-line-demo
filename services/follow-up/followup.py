@@ -123,6 +123,12 @@ class Store:
                             (case['status'], case['updatedAt'], json.dumps(data, ensure_ascii=False), case['caseId']))
         return case
 
+    def prune(self, cutoff, limit=5000):
+        """刪除最後更新早於 cutoff 的已結案案件；進行中與 ESCALATED（待線下處理）不刪。"""
+        with self.lock, self.db:
+            return self.db.execute('DELETE FROM cases WHERE seq IN (SELECT seq FROM cases WHERE status=? AND updated_at<? '
+                                   'ORDER BY seq LIMIT ?)', ('CLOSED', cutoff, limit)).rowcount
+
     def close(self):
         with self.lock:
             self.db.close()
