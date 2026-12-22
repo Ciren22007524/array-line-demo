@@ -22,6 +22,10 @@ public static class Svid
     public const uint LotId = 1005;
     /// <summary>GEM Clock，格式 YYYYMMDDhhmmsscc（16 字元）。</summary>
     public const uint Clock = 1006;
+    /// <summary>GEM SpoolCountActual（U4）：目前暫存、尚未補送的訊息數。</summary>
+    public const uint SpoolCountActual = 1007;
+    /// <summary>GEM SpoolCountTotal（U4）：這次暫存期間累計暫存的訊息數，含超過上限被丟棄的。</summary>
+    public const uint SpoolCountTotal = 1008;
 
     /// <summary>S1F3 帶空清單時回報的全部 SVID，順序固定。</summary>
     public static readonly uint[] All = [ControlState, ProcessState, CurrentPpid, StageTemperature, LotId];
@@ -110,6 +114,22 @@ public static class CpAck
 public static class Ack
 {
     public const byte Accepted = 0;
+}
+
+/// <summary>S6F23 RSDC：要求機台補送或清除暫存訊息。</summary>
+public static class Rsdc
+{
+    public const byte Transmit = 0;
+    public const byte Purge = 1;
+}
+
+/// <summary>S6F24 RSDA。</summary>
+public static class Rsda
+{
+    public const byte Ok = 0;
+    /// <summary>機台忙碌（正在補送），稍後再試。</summary>
+    public const byte Busy = 1;
+    public const byte NoSpoolData = 2;
 }
 
 /// <summary>SVID 1001，數值沿用 GEM 控制狀態編號。</summary>

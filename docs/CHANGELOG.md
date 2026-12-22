@@ -319,6 +319,20 @@
 - 整套 compose 跑 measurement、disconnect、recipe（release 案件建立並結案）與 particle（品質案件、再次 hold → ESCALATED）；
   Chromium 1440px／390px 截圖確認。
 
+## GEM spooling
+
+**變更**
+- 事件暫存改為 GEM 流程：重連後機台持續暫存，直到 EAP 以 S6F23 要求補送（RSDC=0）或清除（RSDC=1）；
+  不再於 S2F37 啟用事件後自動補送。S6F24 回 RSDA 0／1／2，RSDC 不合法送 S9F7。
+- 新增狀態變數 1007 SpoolCountActual、1008 SpoolCountTotal（U4）；EAP 重連後先以 S1F3 查詢，有暫存才送 S6F23，
+  Total 大於 Actual 時記錄 `eap.spool_overflow`（暫存超過上限而丟棄）。
+- EAP 先發布 CONNECTION 再要求補送，monitor 收到的順序固定為「連線恢復 → 斷線期間的事件」，原本兩者順序不固定。
+
+**驗證**
+- `dotnet test` 47 項：S6F23 四種回應與 S9F7、暫存計數以 U4 讀取且不影響原本 S1F3 全部 SVID 的解析、
+  真實 HSMS 斷線後補送 36 筆 sensor 事件且全部排在連線恢復之後、補送後計數歸零。
+- compose 的 disconnect 情境：斷線期間的事件在重連後補送，批次完成、MES 狀態一致。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。

@@ -7,7 +7,7 @@ namespace Equipment.Simulator;
 /// <summary>
 /// HSMS Passive 端：在指定位址等待 EAP 連線，把收到的主要訊息交給 <see cref="EquipmentHandler"/>，
 /// 並每個 tick 推進 <see cref="EquipmentProcess"/>，送出產生的 S6F11／S5F1。
-/// HSMS 中斷期間產生的事件先暫存（spool），EAP 重新啟用事件後依序補送。
+/// HSMS 中斷或事件未啟用期間產生的事件先暫存（spool），持續暫存到 EAP 以 S6F23 要求補送或清除。
 /// </summary>
 public sealed class EquipmentServer : IAsyncDisposable
 {
@@ -121,12 +121,8 @@ public sealed class EquipmentServer : IAsyncDisposable
             {
                 using var primary = wrapper.PrimaryMessage;
                 HandlerResult result;
-                bool eventsEnabled;
                 lock (State.Sync)
-                {
                     result = handler.Handle(primary, wrapper.Id, EquipmentInfo.DeviceId);
-                    eventsEnabled = State.EnabledEvents.Count > 0;
-                }
                 log.Event("equipment.handled", new() { ["sxfy"] = SecsLog.Name(primary), ["systemBytes"] = wrapper.Id, ["outcome"] = result.Outcome });
                 if (result.Reply is { } reply)
                     using (reply)
@@ -136,9 +132,10 @@ public sealed class EquipmentServer : IAsyncDisposable
                         await current.Gem.SendAsync(s9, cancellation);
                 if (result.After is { Count: > 0 } after)
                     await SendAllAsync(after, cancellation);
-                // EAP 重新啟用事件後補送斷線期間暫存的事件。
-                if (primary is { S: 2, F: 37 } && eventsEnabled)
+                if (result.Spool == SpoolAction.Transmit)
                     _ = Task.Run(() => FlushSpoolAsync(cancellation), cancellation);
+                else if (result.Spool == SpoolAction.Purge)
+                    PurgeSpool();
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -202,7 +199,16 @@ public sealed class EquipmentServer : IAsyncDisposable
 
     private async Task FlushSpoolAsync(CancellationToken cancellation)
     {
-        await sending.WaitAsync(cancellation);
+        try
+        {
+            await sending.WaitAsync(cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (State.Sync)
+                State.SpoolTransmitting = false;
+            throw;
+        }
         try
         {
             var count = 0;
@@ -215,13 +221,42 @@ public sealed class EquipmentServer : IAsyncDisposable
                 if (!await SendOrSpoolAsync(next, cancellation, requeue: true))
                     break;
                 count++;
+                UpdateSpoolCounts(0);
             }
             if (count > 0)
-                log.Event("equipment.spool_flushed", new() { ["count"] = count });
+                log.Event("equipment.spool_flushed", new() { ["count"] = count, ["remaining"] = SpooledCount });
         }
         finally
         {
+            lock (State.Sync)
+                State.SpoolTransmitting = false;
+            UpdateSpoolCounts(0);
             sending.Release();
+        }
+    }
+
+    /// <summary>S6F23 RSDC=1：丟棄全部暫存訊息。</summary>
+    private void PurgeSpool()
+    {
+        int count;
+        lock (spool)
+        {
+            count = spool.Count;
+            while (spool.TryDequeue(out var message))
+                message.Dispose();
+        }
+        UpdateSpoolCounts(0);
+        log.Event("equipment.spool_purged", new() { ["count"] = count });
+    }
+
+    /// <summary>同步 SVID 1007／1008：added 為新暫存的筆數；暫存清空時累計數歸零。</summary>
+    private void UpdateSpoolCounts(int added)
+    {
+        var actual = SpooledCount;
+        lock (State.Sync)
+        {
+            State.SpoolActual = actual;
+            State.SpoolTotal = actual == 0 ? 0 : State.SpoolTotal + added;
         }
     }
 
@@ -276,6 +311,7 @@ public sealed class EquipmentServer : IAsyncDisposable
             while (spool.Count > SpoolLimit)
                 spool.Dequeue().Dispose();
         }
+        UpdateSpoolCounts(front ? 0 : 1);
         if (!front)
             log.Event("equipment.event_spooled", new() { ["sxfy"] = SecsLog.Name(message), ["spooled"] = SpooledCount });
     }

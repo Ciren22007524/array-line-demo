@@ -193,17 +193,25 @@ public sealed class CommandIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Events_during_disconnect_are_spooled_and_replayed()
+    public async Task Events_during_disconnect_are_spooled_and_replayed_after_S6F23()
     {
         commands.RegisterLot(Lot("SIM-SPOOL"));
         Assert.Equal(200, (await commands.ExecuteAsync(Rcmd.Start, "SIM-SPOOL", default)).Status);
         await equipment.DisconnectForAsync(TimeSpan.FromMilliseconds(600));
         await Until(() => equipment.SpooledCount > 0, "events spooled while disconnected");
+        Assert.True(equipment.State.SpoolTotal >= equipment.State.SpoolActual && equipment.State.SpoolActual > 0);
         await Until(() => sink.Events.Any(e => e is { Kind: EventKind.ProcessCompleted, LotId: "SIM-SPOOL" }), "lot completed after reconnect");
-        var sensors = sink.Events.Where(e => e is { Kind: EventKind.Sensor, LotId: "SIM-SPOOL" }).ToArray();
+        var events = sink.Events.ToArray();
+        var sensors = events.Where(e => e is { Kind: EventKind.Sensor, LotId: "SIM-SPOOL" }).ToArray();
         Assert.Equal(36, sensors.Length);
-        Assert.Equal(0, equipment.SpooledCount);
+        Assert.Equal((0, 0, 0), (equipment.SpooledCount, equipment.State.SpoolActual, equipment.State.SpoolTotal));
         Assert.True(link.OnlineCount >= 2);
+        // 連線恢復事件一定排在補送事件之前：EAP 發布連線後才送 S6F23。
+        var reconnected = Array.FindLastIndex(events, e => e is { Kind: EventKind.Connection, Connected: true });
+        var lastOffline = Array.FindLastIndex(events, e => e is { Kind: EventKind.Connection, Connected: false });
+        Assert.True(lastOffline < reconnected);
+        Assert.Contains(events.Skip(reconnected + 1), e => e is { Kind: EventKind.Sensor, LotId: "SIM-SPOOL" });
+        Assert.DoesNotContain(events.Skip(lastOffline + 1).Take(reconnected - lastOffline - 1), e => e.Kind == EventKind.Sensor);
     }
 
     [Fact]

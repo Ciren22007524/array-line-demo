@@ -161,7 +161,7 @@ sequenceDiagram
 - **事件與指令分流**：事件走 MQTT（一對多、QoS 1、retained 狀態與 Last Will）；指令走 HTTP（需要同步取得 HCACK 才能回覆操作人員）。
 - **FDC 不放在 EAP**：EAP 只負責通訊與翻譯；量測是否超限、要不要 hold 由 monitor 決定，換機台協定不影響 FDC，調整 FDC 規則也不必動 EAP。
 - **開工前 RMS**：S7F19 確認配方存在、S7F5 下載內容比對 golden SHA-256，不通過就不送 START。
-- **斷線期間的事件**：機台把事件暫存，EAP 重連並重新啟用事件後依序補送，批次狀態不因斷線而錯亂。
+- **斷線期間的事件**：機台依 GEM spooling 暫存事件，EAP 重連後以 S1F3 查暫存筆數、S6F23 要求補送，批次狀態不因斷線而錯亂。
 
 細節見 [EAP 與模擬機台](services/eap/README.md) 與 [EAP 事件契約](contracts/eap-events.md)。
 
