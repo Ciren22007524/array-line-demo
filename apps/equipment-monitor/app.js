@@ -22,6 +22,9 @@ function notify(text, error=false) {
   messageTimer = setTimeout(() => { $('message').hidden = true; }, 7000);
 }
 
+// 角色只影響按鈕是否可按；伺服器端同樣檢查，前端無法略過。
+const engineer = () => (loginSession?.roles || []).includes('ENGINEER');
+
 async function request(path, payload) {
   const response = await fetch(API + path, {method:payload === undefined ? 'GET' : 'POST',
     credentials:API ? 'omit' : 'same-origin',
@@ -51,8 +54,8 @@ function updateControls() {
   $('new').disabled = locked || !!(run && !(run.wafers.every(w => w.completed) && state.mes.actual === 'COMPLETED'));
   $('start').disabled = locked || !run || run.running || !run.connected || alarms.length > 0 || state.mes.actual !== 'ACTIVE' || !!state.mes.error;
   $('pause').disabled = locked || !run || !run.running;
-  $('release').disabled = locked || !run || !!run.fault || !run.connected || !alarms.length || state.mes.actual !== 'HELD' || !!state.mes.error;
-  $('save-settings').disabled = locked || !!run?.running || alarms.length > 0;
+  $('release').disabled = locked || !engineer() || !run || !!run.fault || !run.connected || !alarms.length || state.mes.actual !== 'HELD' || !!state.mes.error;
+  $('save-settings').disabled = locked || !engineer() || !!run?.running || alarms.length > 0;
   document.querySelectorAll('.fault').forEach(button => { button.disabled = locked || !run || run.wafers.every(w => w.completed); });
   $('export').disabled = !state?.events.length;
 }
@@ -341,7 +344,7 @@ function drawRecipes() {
   const offline = items.some(r => r.onEquipment === null);
   $('recipe-status').textContent = offline ? '機台離線，只顯示主檔' : mismatched ? `${mismatched} 個配方與 golden 不一致` : '機台配方與 golden 一致';
   $('recipe-status').className = 'badge ' + (mismatched ? 'warn' : offline ? 'neutral' : 'good');
-  const disabled = recipes.busy || !connected ? 'disabled' : '';
+  const disabled = recipes.busy || !connected || !engineer() ? 'disabled' : '';
   const short = hash => hash ? hash.slice(0, 12) : '—';
   $('recipe-list').innerHTML = items.map(r => {
     const equipment = r.onEquipment === null ? '<span class="badge neutral">機台離線</span>'
@@ -423,10 +426,11 @@ function drawFollowUp() {
   const alarms = (c.alarms || []).map(a => `<li><b>${esc(a.code)}</b> ${esc(a.message)}${a.waferId ? ' · ' + esc(a.waferId) : ''}</li>`).join('');
   const timeline = c.timeline.slice().reverse().map(t => `<li><span class="mono">${caseTime(t.at)}</span><b>${esc(CASE_ACTIONS[t.action] || t.action)}</b><em>${esc(t.actor)}</em>${t.comment ? `<p>${esc(t.comment)}</p>` : ''}</li>`).join('');
   const disabled = followUp.busy || !connected ? 'disabled' : '';
+  const decide = followUp.busy || !connected || !engineer() ? 'disabled' : '';
   $('case-detail').innerHTML = `<div class="case-head"><div><span class="mono">${esc(c.lotId)}</span><h3>${esc((CASE_STATUS[c.status] || [c.status])[0])}${c.conclusion ? ` · ${esc(c.conclusion)}` : ''}</h3></div><small class="mono">更新 ${caseTime(c.updatedAt)}</small></div>
     <div class="evidence">${evidence}</div>${alarms ? `<h4>FDC 異常</h4><ul class="case-alarms">${alarms}</ul>` : ''}
     <h4>處理紀錄</h4><ol class="timeline">${timeline}</ol>
-    ${c.status === 'CLOSED' ? '' : `<div class="case-form"><textarea id="case-comment" maxlength="512" rows="2" placeholder="說明複判結果或處置"></textarea><div class="case-buttons"><button class="button" data-action="notes" ${disabled}>加入註記</button>${open ? `<button class="button primary" data-decision="ACCEPT" ${disabled}>確認放行並結案</button><button class="button" data-decision="HOLD" ${disabled}>再次 hold</button>` : ''}${c.status === 'HELD' ? `<button class="button primary" data-decision="RELEASE" ${disabled}>解除 hold 並結案</button>` : ''}</div></div>`}`;
+    ${c.status === 'CLOSED' ? '' : `<div class="case-form"><textarea id="case-comment" maxlength="512" rows="2" placeholder="說明複判結果或處置"></textarea><div class="case-buttons"><button class="button" data-action="notes" ${disabled}>加入註記</button>${open ? `<button class="button primary" data-decision="ACCEPT" ${decide}>確認放行並結案</button><button class="button" data-decision="HOLD" ${decide}>再次 hold</button>` : ''}${c.status === 'HELD' ? `<button class="button primary" data-decision="RELEASE" ${decide}>解除 hold 並結案</button>` : ''}</div></div>`}`;
   if (typing) { $('case-comment').value = typing; $('case-comment').focus(); }
   document.querySelectorAll('#case-detail [data-action]').forEach(b => b.addEventListener('click', () => caseAction('notes')));
   document.querySelectorAll('#case-detail [data-decision]').forEach(b => b.addEventListener('click', () => caseAction('review', b.dataset.decision)));
@@ -460,7 +464,8 @@ clock(); setInterval(clock,1000);
 async function initialize() {
   try {
     loginSession = await request('/api/auth/session');
-    $('signed-in-user').textContent = loginSession.user.name || loginSession.user.email || loginSession.user.sub;
+    $('signed-in-user').textContent = (loginSession.user.name || loginSession.user.email || loginSession.user.sub)
+      + (engineer() ? '' : ' · 操作員');
     $('signed-in-user').title = [loginSession.user.email, loginSession.user.sub].filter(Boolean).join(' · ');
     if (loginSession.demoMode) {
       $('demo-banner').hidden = false;

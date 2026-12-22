@@ -22,6 +22,9 @@ from diagnostics import event, failure, safe_url
 ROOT = Path(__file__).resolve().parents[2]
 DEMO_ACTOR = {'sub': 'demo-operator', 'email': '', 'name': 'Demo Operator'}
 PUBLIC_ACTOR = {'sub': 'public-demo-visitor', 'email': '', 'name': 'Demo Visitor'}
+# 角色：登入即為 OPERATOR；ENGINEER_SUBS 列出的 SSO sub 另有 ENGINEER（複判放行、門檻、配方、追蹤決定）。
+# 展示模式與公開展示只有一個身分，同時具備兩種角色。
+ENGINEER_COMMANDS = {'release', 'settings'}
 
 
 QUALITY_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -60,11 +63,26 @@ def create_app(monitor=None, config=None):
         PUBLIC_DEMO=os.environ.get('PUBLIC_DEMO') == '1',
         PUBLIC_DEMO_ORIGINS=os.environ.get('PUBLIC_DEMO_ORIGINS', ''),
         PUBLIC_DEMO_IDLE_RESET=int(os.environ.get('PUBLIC_DEMO_IDLE_RESET', '600')),
+        ENGINEER_SUBS=os.environ.get('ENGINEER_SUBS', ''),
         PUBLIC_DEMO_RATE=(int(os.environ.get('PUBLIC_DEMO_CLIENT_RATE', '30')), int(os.environ.get('PUBLIC_DEMO_TOTAL_RATE', '120'))))
     app.config.update(client_config(os.environ.get))
     app.config.update(config or {})
     demo, public = app.config['DEMO_MODE'], app.config['PUBLIC_DEMO']
+    engineers = {value.strip() for value in app.config['ENGINEER_SUBS'].split(',') if value.strip()}
     origins = []
+
+    def current_user():
+        return g.user if public else session['user']
+
+    def roles(user):
+        if demo or public or user['sub'] in engineers:
+            return ['OPERATOR', 'ENGINEER']
+        return ['OPERATOR']
+
+    def forbidden_unless_engineer():
+        if 'ENGINEER' in roles(current_user()):
+            return None
+        return jsonify(error='forbidden_role', message='需要工程師權限（ENGINEER）'), 403
     if public:
         # 公開展示：前後分離、免登入、不使用 cookie；只接受設定的前端 origin，指令限流。
         if demo:
@@ -233,8 +251,9 @@ def create_app(monitor=None, config=None):
     def identity():
         if public:
             return jsonify(user=PUBLIC_ACTOR, expiresAt=None, csrfToken='', demoMode=True, publicDemo=True,
-                           idleResetSeconds=app.config['PUBLIC_DEMO_IDLE_RESET'])
+                           idleResetSeconds=app.config['PUBLIC_DEMO_IDLE_RESET'], roles=roles(PUBLIC_ACTOR))
         data = {key: session[key] for key in ('user', 'expiresAt')}
+        data['roles'] = roles(session['user'])
         if demo:
             data['demoMode'] = True
         if request.path == '/api/auth/session':
@@ -295,8 +314,10 @@ def create_app(monitor=None, config=None):
             payload = request.get_json(silent=True)
             if not isinstance(payload, dict):
                 return jsonify(error='Expected object'), 400
+            if action == 'review' and (denied := forbidden_unless_engineer()):
+                return denied
             body = {key: payload[key] for key in ('comment', 'decision') if key in payload}
-            body['actor'] = (g.user if public else session['user'])['sub']
+            body['actor'] = current_user()['sub']
             try:
                 status, reply = client.post(f'/cases/{case_id}/{action}', body)
             except ValueError as error:
@@ -323,7 +344,9 @@ def create_app(monitor=None, config=None):
             allowed = ('approve',) if version is not None else ('upload', 'download')
             if action not in allowed or not QUALITY_ID.match(ppid) or (version is not None and not 0 < version < 100000):
                 return jsonify(error='not_found'), 404
-            actor = (g.user if public else session['user'])['sub']
+            if denied := forbidden_unless_engineer():
+                return denied
+            actor = current_user()['sub']
             path = f'/recipes/{ppid}/versions/{version}/approve' if version is not None else f'/recipes/{ppid}/{action}'
             return eap_recipes('POST', path, {'actor': actor})
 
@@ -340,11 +363,13 @@ def create_app(monitor=None, config=None):
             payload = request.get_json()
             if not isinstance(payload, dict):
                 return jsonify(error='Expected object'), 400
+            if name in ENGINEER_COMMANDS and (denied := forbidden_unless_engineer()):
+                return denied
             try:
                 if public and name == 'reset':
                     monitor.reset_demo('visitor')
                     return jsonify(monitor.snapshot())
-                return jsonify(monitor.command(name, payload, actor=(g.user if public else session['user'])['sub']))
+                return jsonify(monitor.command(name, payload, actor=current_user()['sub']))
             except (ValueError, TypeError) as error:
                 return jsonify(error=str(error)), getattr(error, 'status', 400)
             except Exception:
