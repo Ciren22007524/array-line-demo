@@ -36,3 +36,5 @@ monitor 設定 `DEFECT_INSPECTION_URL=http://127.0.0.1:8086` 與相同的 `QUALI
 - 服務回 4xx（內容被拒絕）時，monitor 記錄 `QUALITY_REJECTED` 事件後丟棄該筆，不阻塞後面的訊息。
 
 API 見 [品質服務 API](../../contracts/quality-api.md)；測試見 `tests/defect_inspection.py`。
+
+保留期限：`DEFECT_RETENTION_DAYS`（預設 90 天，0 為永久保留）到期的檢查紀錄每小時清除一次，見 [儲存](../../docs/storage.md)。

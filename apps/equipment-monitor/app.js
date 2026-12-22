@@ -140,6 +140,7 @@ function eventDetail(e) {
   if (e.kind === 'QUALITY_REJECTED') return `品質服務拒收 ${e.path}：${e.error || e.status}`;
   if (e.kind.startsWith('MES_')) return `MES 已確認 ${e.status}`;
   if (e.kind === 'RELEASE_REQUEST') return e.reason;
+  if (e.kind === 'RETENTION_PRUNED') return `保留期限 ${e.days} 天：清除 ${e.events} 筆事件、${e.equipmentStates} 筆狀態轉換`;
   if (e.kind === 'EQUIPMENT_STATE') return `設備狀態 → ${(EQ_STATE[e.state] || [e.state])[0]}：${e.reason}`;
   if (e.kind === 'EAP_RECIPE') return `RMS ${({UPLOADED:'上傳',APPROVED:'核准',DOWNLOADED:'下載'}[e.action] || e.action)} ${e.ppid} v${e.version} · ${e.actor}`;
   if (e.kind === 'EAP_RMS_CHECK') return e.ok ? `RMS 檢查通過 ${e.ppid}` : `RMS 擋下 ${e.ppid}：${e.reason}`;

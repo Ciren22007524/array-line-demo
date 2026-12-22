@@ -9,7 +9,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
-from service import ServiceError, create_service_app, identifier, json_body, page_args, serve, service_token
+from service import (ServiceError, create_service_app, every, identifier, iso_cutoff, json_body, page_args,
+                     retention_days, serve, service_token)
 from defects import PANELS, SUBSTRATE, Store, lot_summary, summarize, validate
 
 
@@ -52,8 +53,16 @@ def main():
     parser.add_argument('--database', default='defects.sqlite')
     args = parser.parse_args()
     token = service_token()
+    days = retention_days('DEFECT_RETENTION_DAYS', 90)
     Path(args.database).parent.mkdir(parents=True, exist_ok=True)
-    serve(create_app(Store(args.database), token), args.host, args.port)
+    store = Store(args.database)
+    if days:
+        def prune():
+            removed = store.prune(iso_cutoff(days))
+            if removed:
+                print(f'Defect retention: removed {removed} inspections older than {days} days', flush=True)
+        every(3600, prune, 'defect-retention')
+    serve(create_app(store, token), args.host, args.port)
 
 
 if __name__ == '__main__':

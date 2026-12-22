@@ -52,3 +52,5 @@ QUALITY_SERVICE_TOKEN=… MES_SERVICE_TOKEN=… python3 services/follow-up/follo
 monitor 設定 `FOLLOW_UP_URL=http://127.0.0.1:8088` 後畫面顯示「放行後追蹤」區塊。`compose.demo.yaml` 與公開展示容器已預設啟用。
 
 API 見 [品質服務 API](../../contracts/quality-api.md)；測試見 `tests/follow_up.py`。
+
+保留期限：`FOLLOW_UP_RETENTION_DAYS`（預設 180 天，0 為永久保留）到期的已結案案件每小時清除一次，見 [儲存](../../docs/storage.md)。
