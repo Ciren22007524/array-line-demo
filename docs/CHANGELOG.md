@@ -371,8 +371,23 @@
 - `tests/equipment_states.py`（6 項）：分類優先順序、視窗裁切與 MTBF／MTTR、視窗前開始的停機不計次、monitor 轉換紀錄、v2 升級。
 - compose 四個情境：measurement 可用率 100%（只有待複判）、disconnect 出現非計畫停機並算出 MTTR；Chromium 截圖確認。
 
+## 角色分級
+
+**新增**
+- 兩級角色：登入即為 OPERATOR；`ENGINEER_SUBS` 列出的 SSO sub 另有 ENGINEER。
+- 需要 ENGINEER：複判 release、修改 FDC 門檻、配方上傳／核准／下載、追蹤案件的決定；不足時 403 `forbidden_role`。
+- `/api/auth/session` 回傳 `roles`；畫面停用操作員不能用的按鈕，並在使用者名稱旁標示「操作員」。
+- 展示模式與公開展示只有一個身分，具備兩種角色，展示流程不受影響。
+
+**設計考量**
+- 角色由部署設定決定，不修改認證服務；檢查在伺服器端，前端停用按鈕只是提示。
+
+**驗證**
+- `tests/sso.py` 新增角色測試：真實 OIDC 登入的操作員可建立批次，但 release、門檻、配方下載與核准都被 403；
+  列入 `ENGINEER_SUBS` 的使用者 roles 含 ENGINEER。`tests/main_app_sso.py`（Java MES）照常通過。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。
-- 人工操作以 SSO sub 記錄，尚未實作角色分級；整批共同過站，未支援拆批與重工。
+- 人工操作以 SSO sub 記錄，角色只分操作員與工程師兩級，由部署設定指定；整批共同過站，未支援拆批與重工。
 - 機台、sensor 與量測全部是模擬資料，尚未接真實機台介面。

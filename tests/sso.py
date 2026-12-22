@@ -148,13 +148,14 @@ class Provider:
 
 class WebFixture:
     """隔離的 Authlib OIDC HTTP 服務，可由其他整合測試重用。"""
-    def __init__(self, directory, provider, monitor=None, cache=None):
+    def __init__(self, directory, provider, monitor=None, cache=None, engineers='usr_test'):
         import logging
         logging.getLogger('werkzeug').disabled = True
         self.app = create_app(monitor, {'APP_ORIGIN': 'http://127.0.0.1:1',
             'SSO_ISSUER': provider.issuer, 'SSO_CLIENT_ID': 'array',
             'SSO_CLIENT_SECRET': provider.client_secret, 'ALLOW_INSECURE_LOCAL': True,
-            'SESSION_DIRECTORY': str(Path(directory)/'sessions'), 'SESSION_CACHELIB': cache, 'TESTING': True})
+            'SESSION_DIRECTORY': str(Path(directory)/'sessions'), 'SESSION_CACHELIB': cache, 'TESTING': True,
+            'ENGINEER_SUBS': engineers})
         self.server = make_server('127.0.0.1', 0, self.app, threaded=True)
         self.origin = f'http://127.0.0.1:{self.server.server_port}'
         self.app.config['APP_ORIGIN'] = self.origin
@@ -163,6 +164,47 @@ class WebFixture:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+
+
+class RoleTest(unittest.TestCase):
+    """登入即為 OPERATOR；ENGINEER_SUBS 以外的人不能複判放行、改門檻、操作配方或做追蹤決定。"""
+    def test_operator_cannot_use_engineer_actions(self):
+        import requests
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tests'))
+        from equipment_monitor import FakeMes
+        from monitor import Monitor
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        provider = Provider()
+        self.addCleanup(provider.close)
+        monitor = Monitor(str(Path(temp.name) / 'monitor.sqlite'), FakeMes())
+        self.addCleanup(monitor.close)
+        web = WebFixture(temp.name, provider, monitor, engineers='usr_someone_else, usr_other')
+        self.addCleanup(web.close)
+        client = requests.Session()
+        client.trust_env = False
+        self.addCleanup(client.close)
+        client.get(web.origin + '/auth/login', timeout=10)
+        identity = client.get(web.origin + '/api/auth/session', timeout=10).json()
+        self.assertEqual(identity['roles'], ['OPERATOR'])
+        headers = {'Origin': web.origin, 'X-CSRF-Token': identity['csrfToken']}
+        def post(path, body=None):
+            return client.post(web.origin + path, json=body or {}, headers=headers, timeout=10)
+        self.assertEqual(post('/api/commands/new').status_code, 200)
+        for path, body in (('/api/commands/release', {'reason': 'x'}), ('/api/commands/settings', {'lower': 20}),
+                           ('/api/recipes/PH-DEMO-A/download', None), ('/api/recipes/PH-DEMO-A/versions/2/approve', None)):
+            response = post(path, body)
+            self.assertEqual((response.status_code, response.json()['error']), (403, 'forbidden_role'), path)
+        self.assertIn('OPERATOR_COMMAND', [e['kind'] for e in monitor.snapshot()['events']])
+        self.assertNotIn('release', [e.get('command') for e in monitor.snapshot()['events']])
+
+        engineer = WebFixture(temp.name, provider, monitor, engineers='usr_test')
+        self.addCleanup(engineer.close)
+        other = requests.Session()
+        other.trust_env = False
+        self.addCleanup(other.close)
+        other.get(engineer.origin + '/auth/login', timeout=10)
+        self.assertEqual(other.get(engineer.origin + '/api/auth/session', timeout=10).json()['roles'], ['OPERATOR', 'ENGINEER'])
 
 
 class SSOTest(unittest.TestCase):

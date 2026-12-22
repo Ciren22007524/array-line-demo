@@ -26,6 +26,7 @@ Authlib 負責 discovery、Basic＋PKCE、state／nonce 與 ID token 驗證；�
 | `OIDC_CLIENT_ID` | 已註冊後端 client ID |
 | `OIDC_CLIENT_SECRET` | 同一 client 的 secret，僅由後端使用 |
 | `MES_SERVICE_TOKEN` | 完整主程式才需要，至少 32 字元，Python／Java 共用 |
+| `ENGINEER_SUBS` | 具工程師角色的 SSO sub，逗號分隔；未列入者只有操作員角色 |
 
 固定只請求 `openid`，不使用 `SSO_SCOPES`。Email／姓名直接採用 UserInfo 回應，缺少不影響登入。
 UserInfo sub 必須與 Authlib 已驗證的 ID token 相同；端點限 issuer 同源。
@@ -69,7 +70,7 @@ session 檔案預設 `data/sessions`，可用 `--session-directory` 調整，Com
 | `POST /api/commands/*` | session、Origin、CSRF 驗證後操作 |
 | `POST /auth/logout` | JSON／表單均可，需 Origin 與 CSRF |
 
-所有登入者目前共用展示產線，尚未定義細分角色；沒有申請 `api`／`offline_access` 或實作 refresh。
+所有登入者共用展示產線，角色分兩級（見 [監控 API](../contracts/equipment-monitor.md#角色)）；沒有申請 `api`／`offline_access` 或實作 refresh。
 人工命令記錄 session sub 與 lot ID；MES 建批與 RELEASE 使用該 sub，瀏覽器不能覆蓋 actor。
 自動 HOLD／過站保留 `demo-fdc`／`demo-simulator`。被拒絕的請求不記成功履歷。
 
