@@ -1,0 +1,568 @@
+{
+ "cases": [
+  {
+   "waferId": "SIM-TRACE-01",
+   "particle": false,
+   "defects": [
+    {
+     "x": 915,
+     "y": 1525,
+     "type": "PARTICLE",
+     "sizeUm": 74
+    },
+    {
+     "x": 269,
+     "y": 248,
+     "type": "MURA",
+     "sizeUm": 23
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-TRACE-01",
+   "particle": true,
+   "defects": [
+    {
+     "x": 915,
+     "y": 1525,
+     "type": "PARTICLE",
+     "sizeUm": 74
+    },
+    {
+     "x": 269,
+     "y": 248,
+     "type": "MURA",
+     "sizeUm": 23
+    },
+    {
+     "x": 795,
+     "y": 1125,
+     "type": "PARTICLE",
+     "sizeUm": 95
+    },
+    {
+     "x": 771,
+     "y": 1194,
+     "type": "PARTICLE",
+     "sizeUm": 56
+    },
+    {
+     "x": 787,
+     "y": 1192,
+     "type": "PARTICLE",
+     "sizeUm": 25
+    },
+    {
+     "x": 756,
+     "y": 1130,
+     "type": "PARTICLE",
+     "sizeUm": 43
+    },
+    {
+     "x": 808,
+     "y": 1159,
+     "type": "PARTICLE",
+     "sizeUm": 58
+    },
+    {
+     "x": 828,
+     "y": 1199,
+     "type": "PARTICLE",
+     "sizeUm": 55
+    },
+    {
+     "x": 821,
+     "y": 1116,
+     "type": "PARTICLE",
+     "sizeUm": 80
+    },
+    {
+     "x": 804,
+     "y": 1187,
+     "type": "PARTICLE",
+     "sizeUm": 63
+    },
+    {
+     "x": 754,
+     "y": 1199,
+     "type": "PARTICLE",
+     "sizeUm": 61
+    },
+    {
+     "x": 790,
+     "y": 1172,
+     "type": "PARTICLE",
+     "sizeUm": 81
+    },
+    {
+     "x": 806,
+     "y": 1138,
+     "type": "PARTICLE",
+     "sizeUm": 70
+    },
+    {
+     "x": 820,
+     "y": 1097,
+     "type": "PARTICLE",
+     "sizeUm": 98
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-TRACE-02",
+   "particle": false,
+   "defects": [
+    {
+     "x": 1432,
+     "y": 496,
+     "type": "PARTICLE",
+     "sizeUm": 70
+    },
+    {
+     "x": 662,
+     "y": 65,
+     "type": "OPEN",
+     "sizeUm": 5
+    },
+    {
+     "x": 514,
+     "y": 484,
+     "type": "MURA",
+     "sizeUm": 95
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-TRACE-02",
+   "particle": true,
+   "defects": [
+    {
+     "x": 1432,
+     "y": 496,
+     "type": "PARTICLE",
+     "sizeUm": 70
+    },
+    {
+     "x": 662,
+     "y": 65,
+     "type": "OPEN",
+     "sizeUm": 5
+    },
+    {
+     "x": 514,
+     "y": 484,
+     "type": "MURA",
+     "sizeUm": 95
+    },
+    {
+     "x": 988,
+     "y": 1071,
+     "type": "PARTICLE",
+     "sizeUm": 37
+    },
+    {
+     "x": 990,
+     "y": 1032,
+     "type": "PARTICLE",
+     "sizeUm": 52
+    },
+    {
+     "x": 986,
+     "y": 1061,
+     "type": "PARTICLE",
+     "sizeUm": 45
+    },
+    {
+     "x": 971,
+     "y": 1035,
+     "type": "PARTICLE",
+     "sizeUm": 51
+    },
+    {
+     "x": 1081,
+     "y": 1020,
+     "type": "PARTICLE",
+     "sizeUm": 74
+    },
+    {
+     "x": 1006,
+     "y": 980,
+     "type": "PARTICLE",
+     "sizeUm": 80
+    },
+    {
+     "x": 1063,
+     "y": 972,
+     "type": "PARTICLE",
+     "sizeUm": 83
+    },
+    {
+     "x": 1017,
+     "y": 1033,
+     "type": "PARTICLE",
+     "sizeUm": 91
+    },
+    {
+     "x": 991,
+     "y": 978,
+     "type": "PARTICLE",
+     "sizeUm": 27
+    },
+    {
+     "x": 977,
+     "y": 1022,
+     "type": "PARTICLE",
+     "sizeUm": 44
+    },
+    {
+     "x": 1058,
+     "y": 1067,
+     "type": "PARTICLE",
+     "sizeUm": 64
+    },
+    {
+     "x": 1003,
+     "y": 999,
+     "type": "PARTICLE",
+     "sizeUm": 29
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-TRACE-03",
+   "particle": false,
+   "defects": [
+    {
+     "x": 1471,
+     "y": 92,
+     "type": "PARTICLE",
+     "sizeUm": 5
+    },
+    {
+     "x": 451,
+     "y": 992,
+     "type": "PARTICLE",
+     "sizeUm": 33
+    },
+    {
+     "x": 639,
+     "y": 683,
+     "type": "PARTICLE",
+     "sizeUm": 97
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-TRACE-03",
+   "particle": true,
+   "defects": [
+    {
+     "x": 1471,
+     "y": 92,
+     "type": "PARTICLE",
+     "sizeUm": 5
+    },
+    {
+     "x": 451,
+     "y": 992,
+     "type": "PARTICLE",
+     "sizeUm": 33
+    },
+    {
+     "x": 639,
+     "y": 683,
+     "type": "PARTICLE",
+     "sizeUm": 97
+    },
+    {
+     "x": 974,
+     "y": 1077,
+     "type": "PARTICLE",
+     "sizeUm": 93
+    },
+    {
+     "x": 975,
+     "y": 1139,
+     "type": "PARTICLE",
+     "sizeUm": 86
+    },
+    {
+     "x": 1037,
+     "y": 1128,
+     "type": "PARTICLE",
+     "sizeUm": 59
+    },
+    {
+     "x": 972,
+     "y": 1084,
+     "type": "PARTICLE",
+     "sizeUm": 97
+    },
+    {
+     "x": 960,
+     "y": 1070,
+     "type": "PARTICLE",
+     "sizeUm": 57
+    },
+    {
+     "x": 1024,
+     "y": 1107,
+     "type": "PARTICLE",
+     "sizeUm": 41
+    },
+    {
+     "x": 1054,
+     "y": 1080,
+     "type": "PARTICLE",
+     "sizeUm": 25
+    },
+    {
+     "x": 1078,
+     "y": 1127,
+     "type": "PARTICLE",
+     "sizeUm": 69
+    },
+    {
+     "x": 1053,
+     "y": 1108,
+     "type": "PARTICLE",
+     "sizeUm": 56
+    },
+    {
+     "x": 1000,
+     "y": 1094,
+     "type": "PARTICLE",
+     "sizeUm": 63
+    },
+    {
+     "x": 992,
+     "y": 1111,
+     "type": "PARTICLE",
+     "sizeUm": 26
+    },
+    {
+     "x": 1019,
+     "y": 1102,
+     "type": "PARTICLE",
+     "sizeUm": 98
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-1221-d5d10cc8-01",
+   "particle": false,
+   "defects": [
+    {
+     "x": 307,
+     "y": 486,
+     "type": "PARTICLE",
+     "sizeUm": 54
+    }
+   ]
+  },
+  {
+   "waferId": "SIM-1221-d5d10cc8-01",
+   "particle": true,
+   "defects": [
+    {
+     "x": 307,
+     "y": 486,
+     "type": "PARTICLE",
+     "sizeUm": 54
+    },
+    {
+     "x": 374,
+     "y": 799,
+     "type": "PARTICLE",
+     "sizeUm": 70
+    },
+    {
+     "x": 358,
+     "y": 733,
+     "type": "PARTICLE",
+     "sizeUm": 71
+    },
+    {
+     "x": 352,
+     "y": 746,
+     "type": "PARTICLE",
+     "sizeUm": 84
+    },
+    {
+     "x": 371,
+     "y": 790,
+     "type": "PARTICLE",
+     "sizeUm": 94
+    },
+    {
+     "x": 387,
+     "y": 761,
+     "type": "PARTICLE",
+     "sizeUm": 86
+    },
+    {
+     "x": 389,
+     "y": 806,
+     "type": "PARTICLE",
+     "sizeUm": 22
+    },
+    {
+     "x": 405,
+     "y": 823,
+     "type": "PARTICLE",
+     "sizeUm": 72
+    },
+    {
+     "x": 392,
+     "y": 735,
+     "type": "PARTICLE",
+     "sizeUm": 37
+    },
+    {
+     "x": 408,
+     "y": 763,
+     "type": "PARTICLE",
+     "sizeUm": 45
+    },
+    {
+     "x": 458,
+     "y": 835,
+     "type": "PARTICLE",
+     "sizeUm": 77
+    },
+    {
+     "x": 428,
+     "y": 764,
+     "type": "PARTICLE",
+     "sizeUm": 68
+    },
+    {
+     "x": 460,
+     "y": 817,
+     "type": "PARTICLE",
+     "sizeUm": 21
+    }
+   ]
+  },
+  {
+   "waferId": "DEMO-片號-01",
+   "particle": false,
+   "defects": [
+    {
+     "x": 105,
+     "y": 1302,
+     "type": "PARTICLE",
+     "sizeUm": 53
+    },
+    {
+     "x": 388,
+     "y": 1344,
+     "type": "MURA",
+     "sizeUm": 70
+    },
+    {
+     "x": 1128,
+     "y": 1166,
+     "type": "OPEN",
+     "sizeUm": 37
+    }
+   ]
+  },
+  {
+   "waferId": "DEMO-片號-01",
+   "particle": true,
+   "defects": [
+    {
+     "x": 105,
+     "y": 1302,
+     "type": "PARTICLE",
+     "sizeUm": 53
+    },
+    {
+     "x": 388,
+     "y": 1344,
+     "type": "MURA",
+     "sizeUm": 70
+    },
+    {
+     "x": 1128,
+     "y": 1166,
+     "type": "OPEN",
+     "sizeUm": 37
+    },
+    {
+     "x": 522,
+     "y": 341,
+     "type": "PARTICLE",
+     "sizeUm": 97
+    },
+    {
+     "x": 627,
+     "y": 288,
+     "type": "PARTICLE",
+     "sizeUm": 53
+    },
+    {
+     "x": 596,
+     "y": 301,
+     "type": "PARTICLE",
+     "sizeUm": 29
+    },
+    {
+     "x": 629,
+     "y": 352,
+     "type": "PARTICLE",
+     "sizeUm": 30
+    },
+    {
+     "x": 625,
+     "y": 339,
+     "type": "PARTICLE",
+     "sizeUm": 29
+    },
+    {
+     "x": 524,
+     "y": 355,
+     "type": "PARTICLE",
+     "sizeUm": 32
+    },
+    {
+     "x": 548,
+     "y": 339,
+     "type": "PARTICLE",
+     "sizeUm": 59
+    },
+    {
+     "x": 613,
+     "y": 338,
+     "type": "PARTICLE",
+     "sizeUm": 21
+    },
+    {
+     "x": 576,
+     "y": 339,
+     "type": "PARTICLE",
+     "sizeUm": 34
+    },
+    {
+     "x": 534,
+     "y": 244,
+     "type": "PARTICLE",
+     "sizeUm": 67
+    },
+    {
+     "x": 555,
+     "y": 360,
+     "type": "PARTICLE",
+     "sizeUm": 71
+    },
+    {
+     "x": 578,
+     "y": 311,
+     "type": "PARTICLE",
+     "sizeUm": 91
+    }
+   ]
+  }
+ ]
+}

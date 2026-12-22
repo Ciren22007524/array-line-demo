@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 let names = ['入料', '搬送', '製程入口', '製程出口', '檢查', '出料'];
 let state = null, busy = false, connected = false, messageTimer;
 let loginSession = null;
+let quality = {key: null, lot: null, wafer: null, selected: null, layout: null, loading: false};
+const DEFECT_TYPES = ['PARTICLE', 'MURA', 'OPEN', 'SHORT'];
 // 同源部署時為空字串；前後分離（Cloudflare Pages）時由 config.js 指定後端 API 網址。
 const API = String(window.ARRAY_API_BASE || '').replace(/\/$/, '');
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
@@ -104,13 +106,16 @@ function render() {
   $('eap-note').hidden = !eap;
   const faultNames = eap
     ? {jam:'機台 S03 卡片：機台送 S5F1 WAFER_JAM，EAP 轉成警報並要求 hold',measurement:'機台下一筆 S04 量測回報 38°C，由 FDC 判定超限',
-       disconnect:'機台主動斷開 HSMS；EAP 重連前心跳中斷，逾時後要求 hold','recipe-tamper':'機台上的 PH-DEMO-A 配方遭改動；開工前 RMS 檢查會擋下'}
-    : {jam:'S03 卡片：sensor 將持續 ON，達占用秒數後觸發 hold',measurement:'下一筆 S04 量測為展示超限值 38°C',disconnect:'Sensor 心跳已中斷；逾時後位置標示過期並要求 hold'};
+       disconnect:'機台主動斷開 HSMS；EAP 重連前心跳中斷，逾時後要求 hold','recipe-tamper':'機台上的 PH-DEMO-A 配方遭改動；開工前 RMS 檢查會擋下',
+       particle:'機台 S05 檢查到集中微粒，以 S6F11 CEID 500 回報缺陷清單'}
+    : {jam:'S03 卡片：sensor 將持續 ON，達占用秒數後觸發 hold',measurement:'下一筆 S04 量測為展示超限值 38°C',disconnect:'Sensor 心跳已中斷；逾時後位置標示過期並要求 hold',
+       particle:'S05 檢查站將回報一群集中的微粒缺陷'};
   $('fault-label').textContent = faultNames[run?.fault] || '未注入故障';
   document.querySelectorAll('.fault').forEach(button => button.classList.toggle('selected', button.dataset.fault === run?.fault));
   if (!document.querySelector('#settings-form:focus-within')) {
     for (const [id,key] of [['lower','lower'],['upper','upper'],['dwell','dwellSeconds'],['stale','staleSeconds']]) $(id).value = settings[key];
   }
+  renderQualityState();
   $('event-rows').innerHTML = state.events.length ? state.events.map(e => `<tr><td class="mono">${time(e.at)}</td><td><span class="event-kind ${e.kind==='ALARM'?'alarm':''}">${esc(e.kind)}</span></td><td class="mono">${esc(e.waferId || e.lotId || '—')}</td><td>${esc(eventDetail(e))}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">等待第一筆 sensor 事件。</td></tr>';
   updateControls();
 }
@@ -120,10 +125,74 @@ function eventDetail(e) {
   if (e.kind === 'SENSOR') return `${e.sensorId} ${e.edge === 'ON' ? '感應有片' : '感應離片'} · ${e.edge}`;
   if (e.kind === 'MEASUREMENT') return `展示溫度 ${fixed(e.value)} ${e.unit}`;
   if (e.kind === 'ALARM') return e.message;
-  if (e.kind === 'FAULT') return ({jam:'注入 S03 卡片',measurement:'注入量測超限',disconnect:'中斷 sensor 心跳',clear:'解除模擬故障'}[e.type]);
+  if (e.kind === 'FAULT') return ({jam:'注入 S03 卡片',measurement:'注入量測超限',particle:'注入檢查站微粒污染',disconnect:'中斷 sensor 心跳','recipe-tamper':'竄改機台配方',clear:'解除模擬故障'}[e.type]);
+  if (e.kind === 'INSPECTION') return `S05 檢查 · ${e.defectCount} 顆缺陷` + (e.defectCount ? '（' + Object.entries(e.byType || {}).map(([k,v]) => `${k} ${v}`).join('、') + '）' : '');
+  if (e.kind === 'QUALITY_REJECTED') return `品質服務拒收 ${e.path}：${e.error || e.status}`;
   if (e.kind.startsWith('MES_')) return `MES 已確認 ${e.status}`;
   if (e.kind === 'RELEASE_REQUEST') return e.reason;
   return ({RUN_CREATED:'建立 3 片展示批次',RUN_COMPLETE:'所有片號已出料，要求 MES 完站',START:'開始 / 恢復流片',PAUSE:'操作人員暫停',SETTINGS:'更新展示 FDC 門檻'}[e.kind] || e.kind);
+}
+
+// 缺陷檢查：畫面每秒輪詢 /api/state，但只在批次、檢查筆數或待轉送數量改變時才向品質服務取資料。
+function renderQualityState() {
+  const enabled = !!state?.quality?.services.includes('defects');
+  $('quality').hidden = !enabled;
+  document.querySelector('.quality-nav').hidden = !enabled;
+  if (!enabled) return;
+  const run = state.run, inspected = run?.inspections || {};
+  const key = run ? `${run.lotId}:${Object.keys(inspected).length}:${state.quality.outbox}` : '';
+  $('quality-status').textContent = !run ? '等待檢查結果' : state.quality.outbox ? `待轉送 ${state.quality.outbox} 筆` : `${Object.keys(inspected).length} / ${run.wafers.length} 片已檢查`;
+  $('quality-status').className = 'badge ' + (state.quality.outbox ? 'warn' : Object.keys(inspected).length ? 'good' : 'neutral');
+  if (key !== quality.key && !quality.loading) {
+    quality.key = key;
+    loadQuality(run);
+  }
+}
+
+async function loadQuality(run) {
+  quality.loading = true;
+  try {
+    if (!quality.layout) quality.layout = await request('/api/quality/layout');
+    if (!run) { quality.lot = null; quality.wafer = null; quality.selected = null; }
+    else {
+      quality.lot = await request('/api/quality/lots/' + encodeURIComponent(run.lotId));
+      const ids = quality.lot.wafers.map(w => w.waferId);
+      if (!ids.includes(quality.selected)) quality.selected = ids[ids.length - 1] || null;
+      quality.wafer = quality.selected ? await request('/api/quality/wafers/' + encodeURIComponent(quality.selected)) : null;
+    }
+  } catch(error) {
+    quality.key = null;  // 下次輪詢重試
+    $('quality-status').textContent = '品質服務暫時無法連線';
+    $('quality-status').className = 'badge warn';
+  } finally { quality.loading = false; }
+  drawQuality();
+}
+
+async function selectWafer(id) {
+  quality.selected = id;
+  try { quality.wafer = await request('/api/quality/wafers/' + encodeURIComponent(id)); }
+  catch(error) { notify(error.message, true); }
+  drawQuality();
+}
+
+function drawQuality() {
+  const lot = quality.lot, wafer = quality.wafer, layout = quality.layout;
+  $('wafer-tabs').innerHTML = (lot?.wafers || []).map(w => `<button class="wafer-tab ${w.waferId === quality.selected ? 'selected' : ''}" role="tab" aria-selected="${w.waferId === quality.selected}" data-wafer="${esc(w.waferId)}">${esc(w.waferId.slice(-2))}<small>${w.ngPanels ? w.ngPanels + ' NG' : 'OK'}</small></button>`).join('');
+  document.querySelectorAll('.wafer-tab').forEach(button => button.addEventListener('click', () => selectWafer(button.dataset.wafer)));
+  const height = layout?.substrate.height || 1850;
+  const flip = y => height - y;  // 原點在左下角，SVG 在左上角
+  const cells = wafer?.panels || layout?.panels || [];
+  const panels = cells.map(p => `<g class="panel-cell ${p.judgement === 'NG' ? 'ng' : ''}"><rect x="${p.x}" y="${flip(p.y + p.height)}" width="${p.width}" height="${p.height}" rx="6"/></g>`).join('');
+  // 標籤最後畫，避免被密集的缺陷點蓋住。
+  const labels = cells.map(p => `<g class="panel-cell ${p.judgement === 'NG' ? 'ng' : ''}"><text x="${p.x + 24}" y="${flip(p.y + p.height) + 62}">${esc(p.id)}${p.judgement ? ' · ' + esc(p.judgement) : ''}</text>${p.reasons?.length ? `<text class="reason" x="${p.x + 24}" y="${flip(p.y + p.height) + 118}">${esc(p.reasons.join(' / '))}</text>` : ''}</g>`).join('');
+  const dots = (wafer?.defects || []).map(d => `<circle class="type-${d.type.toLowerCase()}" cx="${d.x}" cy="${flip(d.y)}" r="${Math.max(10, Math.min(28, d.sizeUm / 3))}"><title>${esc(d.type)} · ${d.sizeUm} µm · (${d.x}, ${d.y}) mm${d.panel ? ' · ' + d.panel : ' · 切割道'}</title></circle>`).join('');
+  $('defect-map').innerHTML = `<rect class="substrate" x="0" y="0" width="1500" height="${height}" rx="18"/>${panels}${dots}${labels}` + (wafer ? '' : `<text class="map-empty" x="750" y="${height / 2}">尚無檢查結果</text>`);
+  $('lot-yield').textContent = lot?.panelYield == null ? '—' : (lot.panelYield * 100).toFixed(1) + '%';
+  $('lot-defects').textContent = lot ? lot.defectCount : '—';
+  $('lot-inspected').textContent = lot ? `${lot.waferCount} 片` : '—';
+  $('quality-rows').innerHTML = lot?.wafers.length ? lot.wafers.map(w => `<tr class="${w.waferId === quality.selected ? 'selected' : ''}"><td class="mono">${esc(w.waferId)}</td><td>${w.defectCount}</td><td>${w.ngPanels ? `<span class="badge warn">${w.ngPanels}</span>` : '0'}</td><td>${(w.panelYield * 100).toFixed(1)}%</td></tr>`).join('') : '<tr><td colspan="4" class="empty">片子通過 S05 檢查站後顯示。</td></tr>';
+  const total = Math.max(1, ...DEFECT_TYPES.map(t => lot?.byType[t] || 0));
+  $('type-bars').innerHTML = lot ? DEFECT_TYPES.map(t => `<div class="type-bar"><span>${t}</span><i><b class="type-${t.toLowerCase()}" style="width:${100 * (lot.byType[t] || 0) / total}%"></b></i><em>${lot.byType[t] || 0}</em></div>`).join('') : '';
 }
 
 async function poll() {

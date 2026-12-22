@@ -47,6 +47,7 @@ EAP 把機台的 SECS 事件（S6F11）與警報（S5F1）轉成 JSON，發布�
 | `alid`、`alarmText` | 警報 ID 與名稱 |
 | `processState`、`ppid` | 製程狀態（IDLE／READY／EXECUTING／PAUSED／ALARM）、配方 |
 | `connected` | CONNECTION 事件：機台 HSMS 是否在線 |
+| `defects` | INSPECTION 事件：`[{"x":412,"y":1288,"type":"PARTICLE","sizeUm":63}, …]`，座標 mm（原點左下）、尺寸 µm |
 | `secs` | 來源 SECS 訊息；S6F11 另帶 CEID |
 
 | kind | 來源 | 主要欄位 |
@@ -59,6 +60,7 @@ EAP 把機台的 SECS 事件（S6F11）與警報（S5F1）轉成 JSON，發布�
 | `ALARM_SET`／`ALARM_CLEAR` | S5F1（ALCD bit 8） | alid、alarmText |
 | `HEARTBEAT` | 每次 S1F1／S1F2 成功 | — |
 | `CONNECTION` | EAP 完成交握／連線中斷 | connected，上線時另帶 lotId、ppid、processState |
+| `INSPECTION` | S6F11 CEID 500（片子到 S05 檢查站） | lotId、waferId、defects |
 | `RMS_CHECK` | START 前的配方檢查（S7F19＋S7F5） | lotId、ppid、ok、reason |
 
 量測**超限**不是機台警報：機台只回報量測值，由 monitor 的 FDC 規則判定 `MEASUREMENT_LIMIT`。
@@ -81,6 +83,7 @@ EAP 把機台的 SECS 事件（S6F11）與警報（S5F1）轉成 JSON，發布�
 | MEASUREMENT | 記錄量測並用既有 FDC 門檻判斷，超限產生 `MEASUREMENT_LIMIT` 並要求 MES hold |
 | ALARM_SET | 產生 `EQUIPMENT_ALARM` 並要求 MES hold |
 | RMS_CHECK ok=false | 產生 `RECIPE_MISMATCH` 並要求 MES hold |
+| INSPECTION | 記錄 `INSPECTION`（缺陷數與種類），完整清單經 outbox 轉送缺陷檢查服務，以 `eventId` 作冪等鍵；不會 hold |
 | HEARTBEAT | 更新 lastSeen；停止超過門檻即 `SENSOR_STALE` |
 | CONNECTION false、status OFFLINE | 標示斷線，不推測位置；心跳逾時後依既有規則 hold |
 | 其他批號的事件 | 不套用到畫面上的批次 |

@@ -29,6 +29,7 @@ flowchart LR
   end
   UI["監控畫面"]
   MES["MES（Java 25）<br/>services/mes"]
+  DEF["缺陷檢查（Python）<br/>services/defect-inspection"]
 
   SIM <-- "SECS-II / HSMS" --> HOST
   HOST -- "JSON 事件" --> BROKER --> SRC --> FDC --> SYNC
@@ -36,6 +37,7 @@ flowchart LR
   UI <--> MON
   MON -- "開始 / 暫停" --> API --> RMS --> HOST
   MON -. "展示故障" .-> CTRL
+  MON -- "檢查結果（outbox）" --> DEF
 ```
 
 monitor 有兩種資料來源：預設 `EQUIPMENT_SOURCE=simulator` 使用內建的 Python 模擬器（只需 monitor 與 MES）；
@@ -57,8 +59,11 @@ monitor 有兩種資料來源：預設 `EQUIPMENT_SOURCE=simulator` 使用內建
 
 也可以注入「模擬卡片」（S03 占用逾時 `DWELL_TIMEOUT`）或「Sensor 斷線」（心跳逾時 `SENSOR_STALE`）。
 
+每片通過 S05 檢查站時，機台回報缺陷座標與種類，缺陷檢查服務依面板判定 OK／NG，畫面顯示基板缺陷分布圖與面板良率。
+注入「微粒污染」會讓檢查站看到一群集中的微粒，面板良率明顯下降；這不是 FDC 異常、不會 hold。
+
 改用 C# 模擬機台＋EAP（`EQUIPMENT_SOURCE=eap`）時，同一個畫面另有兩個情境：機台斷線 → stale hold → EAP 自動重連 → release；
-配方遭竄改 → 開工被 RMS 擋下 → hold → release。`python3 tests/demo_scenario.py --scenario measurement|disconnect|recipe` 可自動跑完。
+配方遭竄改 → 開工被 RMS 擋下 → hold → release。`python3 tests/demo_scenario.py --scenario measurement|disconnect|recipe|particle` 可自動跑完。
 
 ## 快速開始
 
@@ -155,6 +160,8 @@ sequenceDiagram
 | `services/mes` | MES：健康檢查、批次、片號、過站、hold／release 與履歷（Java 25＋SQLite）。 |
 | `services/eap` | EAP 與模擬機台（C#／.NET 10）：HSMS 連線與重連、GEM 動態事件報告、S6F11／S5F1 轉成 JSON 經 MQTT 送給 monitor（`EQUIPMENT_SOURCE=eap`）、S2F41 遠端指令與 RMS 配方檢查，見 [EAP README](services/eap/README.md)。 |
 | `services/fdc` | monitor：機台模擬、FDC 規則、MES 同步與監控 HTTP 服務（Python 3.11+、Flask）。 |
+| `services/defect-inspection` | 缺陷檢查：接收 S05 檢查結果、依面板判定 OK／NG、缺陷分布與批次良率，見 [README](services/defect-inspection/README.md)。 |
+| `services/common` | 品質服務共用的 HTTP 骨架（內部 token、錯誤格式、服務間呼叫）與 Docker 映像。 |
 | `simulator` | 三片六站流片、sensor ON/OFF、卡片／超限／斷線模擬與站位標籤設定。 |
 | `apps` | 同源監控畫面，追蹤片號、sensor、FDC 與事件。 |
 | `contracts` | MES API 與監控事件契約。 |
@@ -162,11 +169,10 @@ sequenceDiagram
 
 ## 後續規劃
 
-目前完成的是「異常判斷 → hold → 人工複判 → release」這段閉環。之後預計往放行後的品質分析延伸，`services/` 下已預留對應目錄：
+目前完成「異常判斷 → hold → 人工複判 → release」閉環與片級缺陷檢查。之後往放行後的品質分析延伸，`services/` 下已預留對應目錄：
 
 | 規劃 | 內容 |
 | --- | --- |
-| 缺陷檢查（`services/defect-inspection`） | 接收機台檢查結果，記錄片級缺陷與分布 |
 | 統計分析（`services/analytics`） | 結合缺陷紀錄與 MES 履歷做統計 |
 | 放行後追蹤（`services/follow-up`） | release 之後持續追蹤，關聯證據並支援再次複判 |
 
@@ -174,6 +180,7 @@ sequenceDiagram
 
 - [MES 服務](docs/mes.md)：原生啟動、編譯、測試與展示腳本
 - [EAP 與模擬機台](services/eap/README.md)：SECS 訊息、SVID、連線狀態機與測試
+- [缺陷檢查](services/defect-inspection/README.md)、[品質服務 API](contracts/quality-api.md)
 - [監控畫面操作](apps/README.md)、[監控契約](contracts/equipment-monitor.md)、[MES API](contracts/mes-api.md)
 - [儲存、備份與空間管理](docs/storage.md)
 - [本機開發（Poetry／IDE）](docs/local-development.md)

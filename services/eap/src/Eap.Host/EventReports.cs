@@ -20,6 +20,7 @@ public static class EventReports
         [21] = [Svid.Clock, Svid.LotId],
         [30] = [Svid.Clock, Svid.LotId, Dvid.WaferId, Dvid.MeasurementValue, Dvid.MeasurementUnit],
         [40] = [Svid.Clock, Svid.ProcessState],
+        [50] = [Svid.Clock, Svid.LotId, Dvid.WaferId, Dvid.DefectCount, Dvid.DefectList],
     };
 
     /// <summary>CEID → RPTID。</summary>
@@ -31,6 +32,7 @@ public static class EventReports
         [Ceid.ProcessCompleted] = [21],
         [Ceid.MeasurementCollected] = [30],
         [Ceid.ProcessStateChanged] = [40],
+        [Ceid.InspectionCompleted] = [50],
     };
 
     public static SecsMessage DisableAllEvents() => new(2, 37, true) { Name = "EnableDisableEventReport", SecsItem = L(Boolean(false), L()) };
@@ -78,6 +80,7 @@ public sealed class EventTranslator(string equipmentId, EventSequencer sequencer
             Ceid.ProcessCompleted => EventKind.ProcessCompleted,
             Ceid.MeasurementCollected => EventKind.Measurement,
             Ceid.ProcessStateChanged => EventKind.ProcessState,
+            Ceid.InspectionCompleted => EventKind.Inspection,
             _ => throw new FormatException($"Unknown CEID {ceid}"),
         }, receivedAt);
         return common with
@@ -93,8 +96,25 @@ public sealed class EventTranslator(string equipmentId, EventSequencer sequencer
             Ppid = Text(Svid.CurrentPpid),
             ProcessState = values.TryGetValue(Svid.ProcessState, out var state) && state.Format == SecsFormat.U1
                 ? ((ProcessState)state.FirstValue<byte>()).ToString().ToUpperInvariant() : null,
+            Defects = ceid == Ceid.InspectionCompleted ? ParseDefects(values) : null,
             Secs = new SecsRef(6, 11, ceid),
         };
+    }
+
+    /// <summary>DefectCount 必須等於清單長度；每筆為 &lt;L[4] U2 U2 A U2&gt;。</summary>
+    private static List<Defect> ParseDefects(Dictionary<uint, Item> values)
+    {
+        if (!values.TryGetValue(Dvid.DefectCount, out var count) || count.Format != SecsFormat.U2
+            || !values.TryGetValue(Dvid.DefectList, out var list) || list.Format != SecsFormat.List
+            || count.FirstValue<ushort>() != list.Count)
+            throw new FormatException("InspectionCompleted requires DefectCount (U2) matching DefectList");
+        return list.Items.Select(d =>
+        {
+            if (d is not { Format: SecsFormat.List, Count: 4 } || d[0].Format != SecsFormat.U2 || d[1].Format != SecsFormat.U2
+                || d[2].Format != SecsFormat.ASCII || d[3].Format != SecsFormat.U2)
+                throw new FormatException("Defect must be <L[4] <U2 x> <U2 y> <A type> <U2 size>>");
+            return new Defect(d[0].FirstValue<ushort>(), d[1].FirstValue<ushort>(), d[2].GetString(), d[3].FirstValue<ushort>());
+        }).ToList();
     }
 
     public EapEvent FromAlarm(SecsMessage s5f1, DateTimeOffset receivedAt)

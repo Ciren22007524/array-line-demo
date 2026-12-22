@@ -19,6 +19,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'simulator'))
 from equipment import SENSORS, advance, new_run
+from inspection import inspect
 from rules import DEFAULT_LIMITS, limits, measurement, timed_out
 
 
@@ -46,26 +47,33 @@ class MesClient:
 
 
 class Monitor:
-    def __init__(self, database, mes, clock=time.time, source=None, eap=None, control=None):
+    def __init__(self, database, mes, clock=time.time, source=None, eap=None, control=None, quality=None):
         """source 為 None 時使用內建模擬器（預設）；EapEventSource 時改由 EAP 事件推進產線，
-        eap 為 EAP 指令 HTTP，control 為機台的展示用故障注入介面。"""
+        eap 為 EAP 指令 HTTP，control 為機台的展示用故障注入介面。
+        quality 為品質服務的 HTTP 用戶端：{'defects': 缺陷檢查, ...}；未設定的服務不轉送。"""
         self.lock = threading.RLock()
         self.clock = clock
         self.mes = mes
         self.source = source
         self.eap = eap
         self.control = control
+        self.quality = quality or {}
+        self.outbox_pending = []
+        self.outbox_retry_at = 0.0
         self.pause_requested = False
         self.db = sqlite3.connect(database, check_same_thread=False)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=FULL')
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (0, 1):
+        if version not in (0, 1, 2):
             self.db.close()
             raise ValueError('Unsupported monitor schema version')
         self.db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL)')
-        self.db.execute('PRAGMA user_version=1')
+        # 轉送給品質服務的訊息先與狀態同一交易寫入，再由 pulse 送出（store-and-forward）。
+        self.db.execute('CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, target TEXT NOT NULL, '
+                        'path TEXT NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)')
+        self.db.execute('PRAGMA user_version=2')
         row = self.db.execute('SELECT value FROM state WHERE id=1').fetchone()
         self.state = json.loads(row[0]) if row else {
             'settings': dict(DEFAULT_LIMITS), 'run': None, 'alarms': [],
@@ -102,7 +110,56 @@ class Monitor:
             self.db.execute('INSERT INTO state VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
                             (json.dumps(self.state, ensure_ascii=False),))
             self.db.executemany('INSERT INTO events(at,kind,detail) VALUES(?,?,?)', self.pending)
+            self.db.executemany('INSERT INTO outbox(target,path,body) VALUES(?,?,?)', self.outbox_pending)
         self.pending.clear()
+        self.outbox_pending.clear()
+
+    def send_later(self, target, path, body):
+        if target in self.quality:
+            self.outbox_pending.append((target, path, json.dumps(body, ensure_ascii=False)))
+
+    def flush_outbox(self, limit=20):
+        """依序送出；遇到失敗就停下並退避，下次 pulse 從同一筆重送（接收端以 id 冪等）。"""
+        if not self.quality or self.clock() < self.outbox_retry_at:
+            return
+        rows = self.db.execute('SELECT id,target,path,body,attempts FROM outbox ORDER BY id LIMIT ?', (limit,)).fetchall()
+        for row_id, target, path, body, attempts in rows:
+            client = self.quality.get(target)
+            status = None
+            if client is not None:
+                try:
+                    status, reply = client.post(path, json.loads(body))
+                except ValueError as error:
+                    reply = {'error': str(error)[:200]}
+            if client is None or status in (200, 201) or (status is not None and 400 <= status < 500 and status != 429):
+                # 4xx 代表內容被拒絕，重送也不會成功：記錄後丟棄，避免卡住後面的訊息。
+                if client is not None and status not in (200, 201):
+                    self.event('QUALITY_REJECTED', target=target, path=path, status=status, error=reply.get('error'))
+                with self.db:
+                    self.db.execute('DELETE FROM outbox WHERE id=?', (row_id,))
+                continue
+            with self.db:
+                self.db.execute('UPDATE outbox SET attempts=attempts+1 WHERE id=?', (row_id,))
+            self.outbox_retry_at = self.clock() + min(30, 2 ** min(attempts, 5))
+            return
+
+    def outbox_size(self):
+        return self.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0]
+
+    def inspection(self, wafer_id, defects, inspection_id=None, inspected_at=None):
+        """檢查站結果：畫面只保留缺陷數，完整清單轉送缺陷檢查服務判定面板。"""
+        run = self.state['run']
+        counts = {}
+        for defect in defects:
+            counts[defect['type']] = counts.get(defect['type'], 0) + 1
+        run.setdefault('inspections', {})[wafer_id] = len(defects)
+        self.event('INSPECTION', waferId=wafer_id, defectCount=len(defects), byType=counts)
+        equipment_id = self.source.equipment_id if self.source is not None else 'ARRAY-SIM-01'
+        self.send_later('defects', '/inspections', {
+            'inspectionId': inspection_id or uuid4().hex, 'equipmentId': equipment_id, 'lotId': run['lotId'],
+            'waferId': wafer_id, 'defects': defects,
+            'inspectedAt': inspected_at or datetime.fromtimestamp(self.clock(), timezone.utc).isoformat().replace('+00:00', 'Z'),
+        })
 
     def alarm(self, code, message, wafer_id=None):
         if any(a['code'] == code and a['waferId'] == wafer_id and not a['resolvedAt']
@@ -198,6 +255,8 @@ class Monitor:
                 self.event('MEASUREMENT', **run['measurement'])
                 if measurement(value, self.state['settings']):
                     self.alarm('MEASUREMENT_LIMIT', '展示溫度超出設定上下限', transition['waferId'])
+            if transition['sensorId'] == 'S05' and transition['edge'] == 'ON':
+                self.inspection(transition['waferId'], inspect(transition['waferId'], run['fault'] == 'particle'))
         if all(w['completed'] for w in run['wafers']):
             run['running'] = False
             self.state['mes']['desired'] = 'COMPLETED'
@@ -259,6 +318,15 @@ class Monitor:
                 self.event('EAP_' + kind, processState=item.get('processState'), ppid=item.get('ppid'))
                 if item.get('processState'):
                     run['equipmentState'] = item['processState']
+            elif kind == 'INSPECTION':
+                defects = item.get('defects')
+                wafer_ids = {w['id'] for w in run['wafers']}
+                if (item.get('waferId') not in wafer_ids or not isinstance(defects, list)
+                        or not all(isinstance(d, dict) and {'x', 'y', 'type', 'sizeUm'} <= set(d) for d in defects)):
+                    self.event('EAP_REJECTED', reason='invalid_inspection', eventId=item.get('eventId'))
+                    continue
+                self.inspection(item['waferId'], [{k: d[k] for k in ('x', 'y', 'type', 'sizeUm')} for d in defects],
+                                inspection_id=item['eventId'].replace('-', ''), inspected_at=item.get('equipmentTime'))
             elif kind == 'RMS_CHECK':
                 self.event('EAP_RMS_CHECK', ok=item.get('ok'), ppid=item.get('ppid'), reason=item.get('reason'))
                 if item.get('ok') is False:
@@ -290,6 +358,7 @@ class Monitor:
                     self.event('EAP_AUTO_PAUSE', status=None, reason=str(error))
             self.save()  # persist hold intent before any MES network operation
             self.synchronize()
+            self.flush_outbox()
             self.save()
 
     def command(self, name, payload, actor=None):
@@ -370,7 +439,7 @@ class Monitor:
             self.event('PAUSE')
         elif name == 'fault' and self.source is not None:
             fault = payload.get('type')
-            if fault not in ('jam', 'measurement', 'disconnect', 'recipe-tamper', 'clear'):
+            if fault not in ('jam', 'measurement', 'particle', 'disconnect', 'recipe-tamper', 'clear'):
                 raise ValueError('Unknown fault')
             if self.control is None:
                 raise Conflict('未設定機台控制介面，無法注入展示故障')
@@ -382,7 +451,7 @@ class Monitor:
             self.event('FAULT', type=fault, target='equipment')
         elif name == 'fault':
             fault = payload.get('type')
-            if fault not in ('jam', 'measurement', 'disconnect', 'clear'):
+            if fault not in ('jam', 'measurement', 'particle', 'disconnect', 'clear'):
                 raise ValueError('Unknown fault')
             if fault == 'clear':
                 run['fault'] = None
@@ -449,6 +518,7 @@ class Monitor:
             result['now'] = self.clock()
             result['mode'] = 'SIMULATION' if self.source is None else 'EAP'
             result['layout'] = deepcopy(SENSORS)
+            result['quality'] = {'services': sorted(self.quality), 'outbox': self.outbox_size()}
             result['events'] = [dict(json.loads(row[3]), id=row[0], at=row[1], kind=row[2])
                                 for row in self.db.execute('SELECT id,at,kind,detail FROM events ORDER BY id DESC LIMIT 80')]
             return result
@@ -465,6 +535,21 @@ def check_demo_bind(host, environ):
     if host == '127.0.0.1' or (host == '0.0.0.0' and environ.get('DEMO_CONTAINER') == '1'):
         return
     raise ValueError('DEMO_MODE only binds to 127.0.0.1 (or 0.0.0.0 inside the demo container with DEMO_CONTAINER=1)')
+
+
+QUALITY_SERVICES = {'defects': 'DEFECT_INSPECTION_URL'}
+
+
+def quality_clients(environ):
+    """有設定網址的品質服務才啟用；共用 QUALITY_SERVICE_TOKEN（至少 32 字元）。"""
+    urls = {name: environ.get(variable, '').strip() for name, variable in QUALITY_SERVICES.items()}
+    if not any(urls.values()):
+        return {}
+    token = environ.get('QUALITY_SERVICE_TOKEN', '')
+    if len(token) < 32:
+        raise ValueError('QUALITY_SERVICE_TOKEN must contain at least 32 characters when quality services are configured')
+    from eap_source import HttpJson
+    return {name: HttpJson(url, token, timeout=4) for name, url in urls.items() if url}
 
 
 def main():
@@ -495,7 +580,8 @@ def main():
         print(f'Equipment source: EAP via MQTT {host}:{port or 1883} ({source.events_topic})', flush=True)
     elif os.environ.get('EQUIPMENT_SOURCE', 'simulator') != 'simulator':
         raise ValueError('EQUIPMENT_SOURCE must be simulator or eap')
-    monitor = Monitor(args.database, MesClient(args.mes_url), source=source, eap=eap, control=control)
+    quality = quality_clients(os.environ)
+    monitor = Monitor(args.database, MesClient(args.mes_url), source=source, eap=eap, control=control, quality=quality)
     from web import create_app
     from waitress import create_server
     from urllib.parse import urlsplit

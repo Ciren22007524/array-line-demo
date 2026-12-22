@@ -34,6 +34,10 @@ public static class Dvid
     public const uint SensorId = 2002;
     public const uint MeasurementValue = 2003;
     public const uint MeasurementUnit = 2004;
+    /// <summary>檢查站找到的缺陷數（U2）。</summary>
+    public const uint DefectCount = 2005;
+    /// <summary>缺陷清單：&lt;L &lt;L[4] &lt;U2 x_mm&gt; &lt;U2 y_mm&gt; &lt;A type&gt; &lt;U2 size_um&gt;&gt;...&gt;。</summary>
+    public const uint DefectList = 2006;
 }
 
 /// <summary>集合事件 ID（S6F11）。</summary>
@@ -45,8 +49,10 @@ public static class Ceid
     public const uint ProcessCompleted = 201;
     public const uint MeasurementCollected = 300;
     public const uint ProcessStateChanged = 400;
+    /// <summary>片子到檢查站（S05）完成檢查，報告帶缺陷清單。</summary>
+    public const uint InspectionCompleted = 500;
 
-    public static readonly uint[] All = [WaferArrived, WaferDeparted, ProcessStarted, ProcessCompleted, MeasurementCollected, ProcessStateChanged];
+    public static readonly uint[] All = [WaferArrived, WaferDeparted, ProcessStarted, ProcessCompleted, MeasurementCollected, ProcessStateChanged, InspectionCompleted];
 }
 
 /// <summary>警報 ID（S5F1）。量測超限由 FDC 判斷，不是機台警報。</summary>

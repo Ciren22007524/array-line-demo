@@ -1,7 +1,10 @@
 """以 HTTP 跑完 README 的 demo 情境：建立批次 → 流片 → S04 溫度超限 → FDC 要求 MES hold → 人工 release → 完成。
 
 只用標準函式庫，對 DEMO_MODE 或 PUBLIC_DEMO 的 monitor 執行：
-    python3 tests/demo_scenario.py [後端網址] [前端 origin] [--scenario measurement|disconnect|recipe]
+    python3 tests/demo_scenario.py [後端網址] [前端 origin] [--scenario measurement|disconnect|recipe|particle]
+
+particle：S05 檢查站微粒污染 → 缺陷檢查服務判定 NG 面板（不會 hold，品質異常由放行後的分析處理）。
+有設定缺陷檢查服務時，每個情境結束都確認三片的檢查結果已轉送並可從畫面查詢。
 
 disconnect 與 recipe 需要 EQUIPMENT_SOURCE=eap（C# 模擬機台＋EAP）：
 - disconnect：機台斷線 → 心跳逾時 SENSOR_STALE → MES hold → 機台恢復、EAP 自動重連 → release → 完成
@@ -18,7 +21,7 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 parser = argparse.ArgumentParser()
 parser.add_argument('base', nargs='?', default='http://127.0.0.1:8082')
 parser.add_argument('origin', nargs='?')
-parser.add_argument('--scenario', choices=('measurement', 'disconnect', 'recipe'), default='measurement')
+parser.add_argument('--scenario', choices=('measurement', 'disconnect', 'recipe', 'particle'), default='measurement')
 ARGS = parser.parse_args()
 BASE = ARGS.base.rstrip('/')
 ORIGIN = (ARGS.origin or BASE).rstrip('/')
@@ -82,6 +85,17 @@ def main():
     call('/api/commands/new', {})
     state = wait('MES lot ACTIVE', lambda s: s['mes']['actual'] == 'ACTIVE')
     lot = state['run']['lotId']
+    if ARGS.scenario == 'particle':
+        step(f'批次 {lot}：注入 S05 檢查站微粒污染，開始流片')
+        call('/api/commands/fault', {'type': 'particle'})
+        call('/api/commands/start', {})
+        state = wait('lot COMPLETED', lambda s: s['mes']['actual'] == 'COMPLETED', timeout=240)
+        assert not state['alarms'], state['alarms']
+        call('/api/commands/fault', {'type': 'clear'})  # EAP 模式下機台端的故障也要清除，避免影響下一批
+        summary = check_quality(state, lot)
+        assert summary and all(w['defectCount'] >= 12 for w in summary['wafers']), summary
+        step(f'三片出料、MES COMPLETED；缺陷檢查服務判定面板良率 {summary["panelYield"]:.1%}')
+        return
     alarm_code = {'measurement': 'MEASUREMENT_LIMIT', 'disconnect': 'SENSOR_STALE', 'recipe': 'RECIPE_MISMATCH'}[ARGS.scenario]
     if ARGS.scenario == 'measurement':
         step(f'批次 {lot}：注入 S04 展示溫度超限，開始流片')
@@ -118,6 +132,20 @@ def main():
     actors = {e.get('actor') for e in state['events'] if e['kind'] == 'OPERATOR_COMMAND'}
     assert actors == {session['user']['sub']}, actors
     step(f'三片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 {session["user"]["sub"]}')
+    check_quality(state, lot)
+
+
+def check_quality(state, lot):
+    """有缺陷檢查服務時：等待轉送完成，確認三片的檢查結果可經 monitor 查詢。"""
+    if 'defects' not in (state.get('quality') or {}).get('services', []):
+        return None
+    wait('inspection results forwarded', lambda s: s['quality']['outbox'] == 0, timeout=60)
+    summary = call(f'/api/quality/lots/{lot}')
+    assert summary['waferCount'] == 3, summary
+    wafer = call(f'/api/quality/wafers/{summary["wafers"][0]["waferId"]}')
+    assert len(wafer['panels']) == 6, wafer
+    step(f'缺陷檢查：3 片已判定，缺陷 {summary["defectCount"]} 顆，面板良率 {summary["panelYield"]:.1%}')
+    return summary
 
 if __name__ == '__main__':
     main()

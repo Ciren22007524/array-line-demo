@@ -1,10 +1,10 @@
 name: Main app SSO
 on:
   pull_request:
-    paths: ['services/fdc/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/common/**', 'services/defect-inspection/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
   push:
     branches: [main]
-    paths: ['services/fdc/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/common/**', 'services/defect-inspection/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read
 concurrency:
@@ -38,6 +38,7 @@ jobs:
       - run: python tests/demo_mode.py
       - run: python tests/public_demo.py
       - run: python tests/eap_mode.py
+      - run: python tests/defect_inspection.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py
       - run: python tests/persistence_mes.py
@@ -46,14 +47,16 @@ jobs:
       - name: Demo compose end-to-end, EAP mode (no .env, no SSO)
         run: |
           docker compose -f compose.demo.yaml up --build -d
-          for scenario in measurement disconnect recipe; do
+          for scenario in measurement disconnect recipe particle; do
             python tests/demo_scenario.py --scenario $scenario || { docker compose -f compose.demo.yaml logs; exit 1; }
           done
           docker compose -f compose.demo.yaml down -v
       - name: Demo compose end-to-end, simulator mode
         run: |
           EQUIPMENT_SOURCE=simulator docker compose -f compose.demo.yaml up -d
-          python tests/demo_scenario.py --scenario measurement || { docker compose -f compose.demo.yaml logs; exit 1; }
+          for scenario in measurement particle; do
+            python tests/demo_scenario.py --scenario $scenario || { docker compose -f compose.demo.yaml logs; exit 1; }
+          done
           docker compose -f compose.demo.yaml down -v
       - name: Public demo container end-to-end (separated frontend origin)
         run: |

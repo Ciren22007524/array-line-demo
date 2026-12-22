@@ -11,6 +11,7 @@
     <div class="nav-label">WORKSPACE</div>
     <a class="nav active" href="#monitor"><span>◈</span>流片監控<span class="nav-index">01</span></a>
     <a class="nav" href="#fdc"><span>⌁</span>FDC 量測</a>
+    <a class="nav quality-nav" href="#quality" hidden><span>▣</span>缺陷檢查</a>
     <a class="nav" href="#events"><span>≡</span>事件履歷</a>
     <div class="side-bottom"><span class="tiny-led"></span> LOCAL DEMONSTRATION<p>單機展示環境<br>所有片號與量測均為模擬資料</p></div>
   </aside>
@@ -42,8 +43,24 @@
 
       <div class="bottom-grid">
         <section class="panel"><div class="panel-head"><div><h2>異常與人工複判</h2><p>超限或 sensor 異常時要求 MES hold</p></div><span class="indicator-square"></span></div><div id="alarms" class="alarms"><div class="all-clear"><span>✓</span><div>目前沒有待處理異常<p>異常發生後，會保留事件並暫停流片。</p></div></div></div><form id="release-form" class="release-form"><label for="reason">複判原因</label><div><input id="reason" maxlength="512" placeholder="解除故障後，填寫人工確認結果" required><button id="release" class="button" disabled>確認 release</button></div><p>先解除模擬故障，再 release；完成後需手動重新開始。</p></form></section>
-        <section class="panel settings-panel"><div class="panel-head"><div><h2>模擬控制與門檻</h2><p>僅影響此展示，不會操作真實機台</p></div><span class="demo-small">DEMO</span></div><div class="fault-controls"><button class="fault button" data-fault="jam">模擬卡片</button><button class="fault button" data-fault="measurement">量測超限</button><button class="fault button" data-fault="disconnect">Sensor 斷線</button><button class="fault button eap-only" data-fault="recipe-tamper" hidden>竄改配方</button><button class="fault button" data-fault="clear">解除故障</button></div><p id="fault-label" class="muted">未注入故障</p><p id="eap-note" class="muted" hidden>EAP 模式：故障注入送到模擬機台的展示控制介面（真實機台與 EAP 不會有此介面）。</p><form id="settings-form"><div class="setting-fields"><label>溫度下限 °C<input id="lower" type="number" value="20" min="-100" max="199" step="0.1" required></label><label>溫度上限 °C<input id="upper" type="number" value="30" min="-99" max="200" step="0.1" required></label><label>占用逾時 秒<input id="dwell" type="number" value="12" min="4" max="300" required></label><label>心跳逾時 秒<input id="stale" type="number" value="8" min="4" max="300" required></label></div><div class="settings-footer"><span>量測值等於邊界時合格</span><button class="button" id="save-settings">儲存門檻</button></div></form></section>
+        <section class="panel settings-panel"><div class="panel-head"><div><h2>模擬控制與門檻</h2><p>僅影響此展示，不會操作真實機台</p></div><span class="demo-small">DEMO</span></div><div class="fault-controls"><button class="fault button" data-fault="jam">模擬卡片</button><button class="fault button" data-fault="measurement">量測超限</button><button class="fault button" data-fault="particle">微粒污染</button><button class="fault button" data-fault="disconnect">Sensor 斷線</button><button class="fault button eap-only" data-fault="recipe-tamper" hidden>竄改配方</button><button class="fault button" data-fault="clear">解除故障</button></div><p id="fault-label" class="muted">未注入故障</p><p id="eap-note" class="muted" hidden>EAP 模式：故障注入送到模擬機台的展示控制介面（真實機台與 EAP 不會有此介面）。</p><form id="settings-form"><div class="setting-fields"><label>溫度下限 °C<input id="lower" type="number" value="20" min="-100" max="199" step="0.1" required></label><label>溫度上限 °C<input id="upper" type="number" value="30" min="-99" max="200" step="0.1" required></label><label>占用逾時 秒<input id="dwell" type="number" value="12" min="4" max="300" required></label><label>心跳逾時 秒<input id="stale" type="number" value="8" min="4" max="300" required></label></div><div class="settings-footer"><span>量測值等於邊界時合格</span><button class="button" id="save-settings">儲存門檻</button></div></form></section>
       </div>
+
+      <section class="panel quality-panel" id="quality" hidden>
+        <div class="panel-head"><div><h2>缺陷檢查 <span class="subtle">Inspection</span></h2><p>S05 檢查站回報缺陷，缺陷檢查服務依面板判定 OK／NG（展示規則）</p></div><span class="badge neutral" id="quality-status">等待檢查結果</span></div>
+        <div class="quality-grid">
+          <div class="defect-map-wrap">
+            <div class="wafer-tabs" id="wafer-tabs" role="tablist" aria-label="選擇片號"></div>
+            <svg id="defect-map" viewBox="0 0 1500 1850" role="img" aria-label="基板缺陷分布圖"></svg>
+            <div class="legend defect-legend"><span><i class="dot type-particle"></i>PARTICLE</span><span><i class="dot type-mura"></i>MURA</span><span><i class="dot type-open"></i>OPEN</span><span><i class="dot type-short"></i>SHORT</span><span><i class="panel-ng-key"></i>NG 面板</span></div>
+          </div>
+          <div class="quality-summary">
+            <div class="quality-stats"><div><span>面板良率</span><strong id="lot-yield">—</strong></div><div><span>缺陷總數</span><strong id="lot-defects">—</strong></div><div><span>已檢查</span><strong id="lot-inspected">—</strong></div></div>
+            <table><thead><tr><th>片號</th><th>缺陷</th><th>NG 面板</th><th>良率</th></tr></thead><tbody id="quality-rows"><tr><td colspan="4" class="empty">片子通過 S05 檢查站後顯示。</td></tr></tbody></table>
+            <div class="type-bars" id="type-bars"></div>
+          </div>
+        </div>
+      </section>
 
       <section class="panel events-panel" id="events"><div class="panel-head"><div><h2>事件履歷 <span class="subtle">Event stream</span></h2><p>保留 sensor 邊緣、量測與 MES 操作；畫面顯示最近 80 筆</p></div><button id="export" class="button">↓ 匯出目前事件</button></div><div class="event-table-wrap"><table><thead><tr><th>時間</th><th>類型</th><th>片號 / 批次</th><th>事件內容</th></tr></thead><tbody id="event-rows"><tr><td colspan="4" class="empty">等待第一筆 sensor 事件。</td></tr></tbody></table></div></section>
       <footer class="page-footer"><span><b>ARRAY</b> / Equipment monitor</span><span>SIMULATED DATA ONLY · 單機 MES / FDC 展示</span></footer>

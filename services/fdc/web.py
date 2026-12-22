@@ -3,6 +3,7 @@
 from datetime import timedelta
 from collections import deque
 import os
+import re
 from pathlib import Path
 import secrets
 import time
@@ -21,6 +22,9 @@ from diagnostics import event, failure, safe_url
 ROOT = Path(__file__).resolve().parents[2]
 DEMO_ACTOR = {'sub': 'demo-operator', 'email': '', 'name': 'Demo Operator'}
 PUBLIC_ACTOR = {'sub': 'public-demo-visitor', 'email': '', 'name': 'Demo Visitor'}
+
+
+QUALITY_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 
 
 class RateLimiter:
@@ -241,6 +245,27 @@ def create_app(monitor=None, config=None):
         @app.get('/api/state')
         def state():
             return jsonify(monitor.snapshot())
+
+        def quality_get(target, path):
+            """畫面讀取品質服務：同源經 monitor 轉呼叫（沿用同一套登入或公開展示限制），只開放 GET。"""
+            client = monitor.quality.get(target)
+            if client is None:
+                return jsonify(error='quality_disabled', message='未設定此品質服務'), 404
+            try:
+                status, body = client.get(path)
+            except ValueError as error:
+                return jsonify(error='quality_unavailable', message=str(error)), 503
+            return jsonify(body), status
+
+        @app.get('/api/quality/layout')
+        def quality_layout():
+            return quality_get('defects', '/layout')
+
+        @app.get('/api/quality/<kind>/<item_id>')
+        def quality_item(kind, item_id):
+            if kind not in ('wafers', 'lots') or not QUALITY_ID.match(item_id):
+                return jsonify(error='not_found'), 404
+            return quality_get('defects', f'/{kind}/{item_id}')
 
         @app.post('/api/commands/<name>')
         def command(name):

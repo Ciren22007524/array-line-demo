@@ -1,0 +1,9 @@
+# 品質服務（缺陷檢查、統計分析、放行後追蹤）只需要 Flask 與 waitress；版本與 services/fdc/requirements.txt 相同。
+blinker==1.9.0
+click==8.5.1
+flask==3.1.3
+itsdangerous==2.2.0
+jinja2==3.1.6
+markupsafe==3.0.4
+waitress==3.0.2
+werkzeug==3.1.9

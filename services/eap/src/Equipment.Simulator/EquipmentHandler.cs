@@ -55,7 +55,8 @@ public sealed class EquipmentHandler(EquipmentState state)
 
     /// <summary>機台認得的變數：狀態變數與事件資料變數。</summary>
     public static readonly HashSet<uint> KnownVariables =
-        [.. Svid.All, Svid.Clock, Dvid.WaferId, Dvid.SensorId, Dvid.MeasurementValue, Dvid.MeasurementUnit];
+        [.. Svid.All, Svid.Clock, Dvid.WaferId, Dvid.SensorId, Dvid.MeasurementValue, Dvid.MeasurementUnit,
+         Dvid.DefectCount, Dvid.DefectList];
 
     public EquipmentState State { get; } = state;
 

@@ -173,4 +173,34 @@ public class EventReportTests
         Assert.Null(EventTranslator.ParseClock("bad"));
         Assert.Equal("2026-11-30T01:02:03.45Z", EventTranslator.ParseClock("2026113001020345"));
     }
+
+    [Fact]
+    public void Inspection_report_carries_the_defect_list_to_the_eap_event()
+    {
+        var handler = Configured();
+        handler.State.LotId = "SIM-TRACE";
+        var defects = Inspection.Inspect("SIM-TRACE-02", particle: true);
+        var report = handler.EventReport(Ceid.InspectionCompleted, new Dictionary<uint, Item>
+        {
+            [Dvid.WaferId] = A("SIM-TRACE-02"),
+            [Dvid.DefectCount] = U2((ushort)defects.Count),
+            [Dvid.DefectList] = L(defects.Select(d => L(U2((ushort)d.X), U2((ushort)d.Y), A(d.Type), U2((ushort)d.SizeUm)))),
+        })!;
+        var translated = new EventTranslator("ARRAY-DEMO-01", new EventSequencer("e")).FromEventReport(report, Clock);
+        Assert.Equal(EventKind.Inspection, translated.Kind);
+        Assert.Equal("SIM-TRACE-02", translated.WaferId);
+        Assert.Equal(defects, translated.Defects);
+        Assert.Contains("\"defects\":[{\"x\":", translated.ToJson());
+    }
+
+    [Fact]
+    public void Inspection_report_with_a_wrong_defect_count_is_rejected()
+    {
+        var handler = Configured();
+        var report = handler.EventReport(Ceid.InspectionCompleted, new Dictionary<uint, Item>
+        {
+            [Dvid.WaferId] = A("W1"), [Dvid.DefectCount] = U2(2), [Dvid.DefectList] = L(L(U2(1), U2(2), A("OPEN"), U2(10))),
+        })!;
+        Assert.Throws<FormatException>(() => new EventTranslator("ARRAY-DEMO-01", new EventSequencer("e")).FromEventReport(report, Clock));
+    }
 }

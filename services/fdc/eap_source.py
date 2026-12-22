@@ -8,7 +8,7 @@ import queue
 from uuid import uuid4
 
 KINDS = {'SENSOR', 'MEASUREMENT', 'ALARM_SET', 'ALARM_CLEAR', 'PROCESS_STARTED', 'PROCESS_COMPLETED',
-         'PROCESS_STATE', 'HEARTBEAT', 'CONNECTION', 'RMS_CHECK'}
+         'PROCESS_STATE', 'HEARTBEAT', 'CONNECTION', 'RMS_CHECK', 'INSPECTION'}
 
 
 class EapEventSource:
@@ -112,12 +112,19 @@ class HttpJson:
         self.opener = build_opener(ProxyHandler({}))
 
     def post(self, path, body):
+        return self.call('POST', path, body)
+
+    def get(self, path):
+        return self.call('GET', path)
+
+    def call(self, method, path, body=None):
         from urllib.error import HTTPError, URLError
         from urllib.request import Request
-        headers = {'Content-Type': 'application/json'}
+        headers = {'Content-Type': 'application/json'} if body is not None else {}
         if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
-        request = Request(self.base + path, data=json.dumps(body).encode(), headers=headers, method='POST')
+        data = json.dumps(body).encode() if body is not None else None
+        request = Request(self.base + path, data=data, headers=headers, method=method)
         try:
             with self.opener.open(request, timeout=self.timeout) as response:
                 return response.status, json.loads(response.read() or b'{}')
@@ -126,5 +133,5 @@ class HttpJson:
                 return error.code, json.loads(error.read() or b'{}')
             except ValueError:
                 return error.code, {}
-        except (URLError, OSError) as error:
+        except (URLError, OSError, ValueError) as error:
             raise EapUnavailable(f'無法連線 {self.base}：{type(error).__name__}') from None
