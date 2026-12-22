@@ -30,6 +30,13 @@ class FakeHttp:
         queue = self.replies.get(path)
         return queue.pop(0) if queue else (200, {'ok': True, 'hcack': 0})
 
+    def call(self, method, path, body=None):
+        if method == 'POST':
+            return self.post(path, body)
+        self.calls.append((path, None))
+        queue = self.replies.get(path)
+        return queue.pop(0) if queue else (200, {})
+
 
 class EapSourceTest(unittest.TestCase):
     def setUp(self):
@@ -257,6 +264,34 @@ class EapSourceTest(unittest.TestCase):
         self.assertEqual(state['mes']['actual'], 'HELD')
         # 沒開工就不需要暫停機台。
         self.assertNotIn('/commands/pause', [path for path, _ in self.eap.calls])
+
+    def test_recipe_events_are_recorded_without_touching_the_lot(self):
+        self.start()
+        self.send('RECIPE', ppid='PH-DEMO-A', action='DOWNLOADED', recipeVersion=1, actor='usr_eng', reason='S7F3 下載 golden v1 到機台')
+        state = self.pulse()
+        recipe = next(e for e in state['events'] if e['kind'] == 'EAP_RECIPE')
+        self.assertEqual((recipe['ppid'], recipe['action'], recipe['version'], recipe['actor']), ('PH-DEMO-A', 'DOWNLOADED', 1, 'usr_eng'))
+        self.assertFalse(state['alarms'])
+
+    def test_recipe_routes_proxy_to_the_eap_with_the_signed_in_actor(self):
+        from web import create_app
+        base = 'http://127.0.0.1:8082'
+        app = create_app(self.monitor, {'DEMO_MODE': True, 'SESSION_DIRECTORY': self.temp.name + '/sessions', 'APP_ORIGIN': base})
+        client = app.test_client()
+        client.get('/', base_url=base).close()
+        csrf = client.get('/api/auth/session', base_url=base).get_json()['csrfToken']
+        headers = {'Origin': base, 'X-CSRF-Token': csrf}
+        self.eap.replies['/recipes'] = [(200, {'recipes': []})]
+        self.assertEqual(client.get('/api/recipes', base_url=base).get_json(), {'recipes': []})
+        self.eap.replies['/recipes/PH-DEMO-A/download'] = [(409, {'error': 'equipment_rejected', 'reason': 'S7F4 ACKC7=1'})]
+        response = client.post('/api/recipes/PH-DEMO-A/download', base_url=base, headers=headers, json={'actor': 'spoofed'})
+        self.assertEqual((response.status_code, response.get_json()['error']), (409, 'equipment_rejected'))
+        self.assertEqual(self.eap.calls[-1], ('/recipes/PH-DEMO-A/download', {'actor': 'demo-operator'}))
+        self.assertEqual(client.post('/api/recipes/PH-DEMO-A/versions/2/approve', base_url=base, headers=headers, json={}).status_code, 200)
+        self.assertEqual(self.eap.calls[-1], ('/recipes/PH-DEMO-A/versions/2/approve', {'actor': 'demo-operator'}))
+        for path in ('/api/recipes/PH-DEMO-A/delete', '/api/recipes/PH-DEMO-A/versions/2/download', '/api/recipes/PH%20A/upload'):
+            self.assertEqual(client.post(path, base_url=base, headers=headers, json={}).status_code, 404, path)
+        self.assertEqual(client.post('/api/recipes/PH-DEMO-A/upload', base_url=base, json={}).status_code, 403)
 
     def test_fdc_hold_pauses_the_equipment(self):
         self.start()

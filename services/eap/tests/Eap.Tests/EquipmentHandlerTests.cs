@@ -60,6 +60,51 @@ public class EquipmentHandlerTests
     }
 
     [Fact]
+    public void S7F3_overwrites_existing_recipes_unless_running_or_invalid()
+    {
+        var handler = Communicating();
+        byte Ackc7(Item body) => handler.Handle(new SecsMessage(7, 3, true) { SecsItem = body }, 1, 0).Reply!.SecsItem!.FirstValue<byte>();
+        Assert.Equal((byte)0, Ackc7(L(A("PH-DEMO-A"), A("{\"v\":2}"))));
+        Assert.Equal("{\"v\":2}", handler.State.Recipes["PH-DEMO-A"]);
+        Assert.Equal(AckC7.PpidNotFound, Ackc7(L(A("PH-NEW"), A("{}"))));
+        Assert.Equal(AckC7.LengthError, Ackc7(L(A("PH-DEMO-A"), A(""))));
+        Assert.Equal(AckC7.LengthError, Ackc7(L(A("PH-DEMO-A"), A(new string('x', 4097)))));
+        handler.State.CurrentPpid = "PH-DEMO-A";
+        handler.State.ProcessState = ProcessState.Executing;
+        Assert.Equal(AckC7.PermissionNotGranted, Ackc7(L(A("PH-DEMO-A"), A("{}"))));
+        Assert.Equal((byte)0, Ackc7(L(A("PH-DEMO-B"), A("{}"))));
+        Assert.Equal("{\"v\":2}", handler.State.Recipes["PH-DEMO-A"]);
+        Assert.Equal((byte)7, handler.Handle(new SecsMessage(7, 3, true) { SecsItem = A("PH-DEMO-A") }, 2, 0).S9!.F);
+    }
+
+    [Fact]
+    public void Recipe_store_keeps_versions_deduplicates_uploads_and_persists()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"recipes-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new RecipeStore(path, () => DateTimeOffset.Parse("2026-12-22T00:00:00Z"));
+            Assert.Equal(1, store.Golden("PH-DEMO-A").Version);
+            var (draft, created) = store.AddDraft("PH-DEMO-A", "{\"v\":2}", "usr_a");
+            Assert.True(created);
+            Assert.Equal((draft, false), store.AddDraft("PH-DEMO-A", "{\"v\":2}", "usr_b"));
+            Assert.Equal((1, false), (store.AddDraft("PH-DEMO-A", RecipeStore.Baseline["PH-DEMO-A"], "usr_b").Version.Version, false));
+            Assert.Equal(400, Assert.Throws<RecipeException>(() => store.AddDraft("PH-DEMO-A", "", "u")).Status);
+            Assert.Equal(404, Assert.Throws<RecipeException>(() => store.Approve("PH-DEMO-A", 9, "u")).Status);
+            store.Approve("PH-DEMO-A", 2, "usr_c");
+
+            var reloaded = new RecipeStore(path);
+            Assert.Equal((2, "usr_c"), (reloaded.Golden("PH-DEMO-A").Version, reloaded.Golden("PH-DEMO-A").ApprovedBy));
+            Assert.Equal(RecipeStatus.Superseded, reloaded.History("PH-DEMO-A")[0].Status);
+            Assert.False(File.Exists(path + ".tmp"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Spool_counts_are_readable_as_U4_status_variables()
     {
         var handler = Communicating();

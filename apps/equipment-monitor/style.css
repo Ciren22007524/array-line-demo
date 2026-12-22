@@ -326,3 +326,17 @@ th,.event-table-wrap th{font-size:11px}
 .case-buttons{display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:1150px){.followup-grid{grid-template-columns:1fr}}
 @media(max-width:780px){.followup-grid{padding:0 16px 16px}.evidence{grid-template-columns:1fr}}
+
+.recipe-panel{margin-top:20px}
+.recipe-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:0 22px 22px}
+.recipe{border:1px solid var(--line);border-radius:6px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.recipe-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px}
+.recipe-head h3{margin:0;font-size:15px}
+.recipe-head p{margin:4px 0 0;font-size:11px;color:var(--muted)}
+.recipe-meta{display:flex;gap:10px;font-size:11px;color:var(--muted)}
+.recipe-meta b{color:var(--text);font-weight:500}
+.recipe-versions{width:100%;font-size:11px}
+.recipe-versions td,.recipe-versions th{padding:7px 6px}
+.recipe-versions .button{padding:5px 8px}
+@media(max-width:1150px){.recipe-list{grid-template-columns:1fr}}
+@media(max-width:780px){.recipe-list{padding:0 16px 16px}.recipe-versions th:nth-child(4),.recipe-versions td:nth-child(4){display:none}}

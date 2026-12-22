@@ -14,6 +14,7 @@
     <a class="nav quality-nav" href="#quality" hidden><span>▣</span>缺陷檢查</a>
     <a class="nav analytics-nav" href="#analytics" hidden><span>◔</span>統計分析</a>
     <a class="nav followup-nav" href="#follow-up" hidden><span>⟲</span>放行後追蹤</a>
+    <a class="nav recipe-nav" href="#recipes" hidden><span>▤</span>配方管理</a>
     <a class="nav" href="#events"><span>≡</span>事件履歷</a>
     <div class="side-bottom"><span class="tiny-led"></span> LOCAL DEMONSTRATION<p>單機展示環境<br>所有片號與量測均為模擬資料</p></div>
   </aside>
@@ -77,6 +78,11 @@
           <div class="chart-block"><h3>缺陷 Pareto</h3><div id="an-pareto" class="pareto"></div><h3>面板位置累計缺陷</h3><div id="an-heatmap" class="heatmap"></div></div>
           <div class="chart-block lots-block"><h3>近期批次</h3><table><thead><tr><th>批次</th><th>片</th><th>缺陷</th><th>良率</th></tr></thead><tbody id="an-lots"><tr><td colspan="4" class="empty">尚無資料</td></tr></tbody></table><h3>Hold 原因</h3><div id="an-categories" class="categories"></div></div>
         </div>
+      </section>
+
+      <section class="panel recipe-panel" id="recipes" hidden>
+        <div class="panel-head"><div><h2>配方管理 <span class="subtle">RMS</span></h2><p>EAP 保存配方版本，核准的版本為 golden；開工前比對機台配方，不一致時可用 S7F3 下載 golden</p></div><span class="badge neutral" id="recipe-status">讀取中</span></div>
+        <div class="recipe-list" id="recipe-list"></div>
       </section>
 
       <section class="panel followup-panel" id="follow-up" hidden>

@@ -7,6 +7,8 @@ RUN dotnet publish src/Eap.Host -c Release -o /out
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out .
+# 配方主檔（EAP_RECIPE_STORE）放在 /data，compose 以 volume 保存。
+RUN mkdir -p /data && chown app /data
 USER app
 EXPOSE 8085
 ENTRYPOINT ["dotnet", "Eap.Host.dll", "--host", "equipment", "--port", "5000", "--mqtt", "mosquitto:1883", "--command-url", "http://0.0.0.0:8085"]

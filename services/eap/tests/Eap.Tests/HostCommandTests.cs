@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -71,8 +72,9 @@ public class HostCommandTests
     public void Golden_checksums_match_the_untampered_recipes()
     {
         foreach (var (ppid, body) in Recipes.Defaults())
-            Assert.Equal(GoldenRecipes.Sha256[ppid], GoldenRecipes.Hash(body));
-        Assert.NotEqual(GoldenRecipes.Sha256["PH-DEMO-A"], GoldenRecipes.Hash(Recipes.Tampered(Recipes.Defaults()["PH-DEMO-A"])));
+            Assert.Equal(RecipeStore.Baseline[ppid], body);
+        Assert.Equal("4ce374b20c9244406b887d79e0b04e2e996bd4b080d80c69461c55ad3ea6f99a", RecipeStore.Hash(RecipeStore.Baseline["PH-DEMO-A"]));
+        Assert.NotEqual(RecipeStore.Hash(RecipeStore.Baseline["PH-DEMO-A"]), RecipeStore.Hash(Recipes.Tampered(Recipes.Defaults()["PH-DEMO-A"])));
     }
 }
 
@@ -117,7 +119,7 @@ public sealed class CommandIntegrationTests : IAsyncLifetime
             EquipmentHost = "127.0.0.1", EquipmentPort = hsmsPort, HeartbeatInterval = TimeSpan.FromMilliseconds(200),
             ReconnectInitial = TimeSpan.FromMilliseconds(100), ReconnectMax = TimeSpan.FromMilliseconds(400),
         }, log, sink, sequencer);
-        commands = new CommandService(link, sink, sequencer, log);
+        commands = new CommandService(link, sink, sequencer, log, new RecipeStore());
         running = Task.Run(() => link.RunAsync(stopping.Token));
         await link.WaitOnlineAsync().WaitAsync(Wait);
     }
@@ -190,6 +192,74 @@ public sealed class CommandIntegrationTests : IAsyncLifetime
         await equipment.DisconnectForAsync(TimeSpan.FromSeconds(1));
         await Until(() => !link.IsOnline, "offline");
         Assert.Equal(503, (await commands.ExecuteAsync(Rcmd.Resume, "SIM-JAM", default)).Status);
+    }
+
+    [Fact]
+    public async Task Rms_restores_a_tampered_recipe_with_S7F3_and_keeps_the_upload_as_a_draft()
+    {
+        lock (equipment.State.Sync)
+            equipment.State.Recipes["PH-DEMO-A"] = Recipes.Tampered(equipment.State.Recipes["PH-DEMO-A"]);
+        var before = (await commands.RecipesAsync(default)).Single(r => r.Ppid == "PH-DEMO-A");
+        Assert.Equal((true, false, (int?)null), (before.OnEquipment, before.MatchesGolden, before.EquipmentVersion));
+
+        var (draft, created) = await commands.UploadAsync("PH-DEMO-A", "usr_engineer", default);
+        Assert.Equal((2, RecipeStatus.Draft, true), (draft.Version, draft.Status, created));
+        Assert.False((await commands.UploadAsync("PH-DEMO-A", "usr_engineer", default)).Created);
+
+        var golden = await commands.DownloadAsync("PH-DEMO-A", "usr_engineer", default);
+        Assert.Equal(1, golden.Version);
+        lock (equipment.State.Sync)
+            Assert.Equal(RecipeStore.Baseline["PH-DEMO-A"], equipment.State.Recipes["PH-DEMO-A"]);
+        var after = (await commands.RecipesAsync(default)).Single(r => r.Ppid == "PH-DEMO-A");
+        Assert.Equal((true, (int?)1), (after.MatchesGolden, after.EquipmentVersion));
+
+        commands.RegisterLot(Lot("SIM-RESTORED"));
+        Assert.Equal(200, (await commands.ExecuteAsync(Rcmd.Start, "SIM-RESTORED", default)).Status);
+        await Until(() => equipment.State.ProcessState == ProcessState.Executing, "executing");
+        var busy = await Assert.ThrowsAsync<RecipeException>(() => commands.DownloadAsync("PH-DEMO-A", "usr_engineer", default));
+        Assert.Equal((409, "equipment_rejected"), (busy.Status, busy.Error));
+        Assert.Contains("ACKC7=1", busy.Message);
+
+        var actions = sink.Events.Where(e => e.Kind == EventKind.Recipe).Select(e => (e.Action, e.RecipeVersion, e.Actor)).ToArray();
+        Assert.Equal([("UPLOADED", 2, "usr_engineer"), ("UPLOADED", 2, "usr_engineer"), ("DOWNLOADED", 1, "usr_engineer")], actions);
+    }
+
+    [Fact]
+    public async Task Approving_an_uploaded_recipe_makes_it_the_golden_checked_before_start()
+    {
+        lock (equipment.State.Sync)
+            equipment.State.Recipes["PH-DEMO-B"] = Recipes.Tampered(equipment.State.Recipes["PH-DEMO-B"]).Replace("36", "38");
+        var (draft, _) = await commands.UploadAsync("PH-DEMO-B", "usr_engineer", default);
+        commands.RegisterLot(Lot("SIM-NEW-B", "PH-DEMO-B"));
+        Assert.Equal(409, (await commands.ExecuteAsync(Rcmd.Start, "SIM-NEW-B", default)).Status);
+
+        var approved = commands.Approve("PH-DEMO-B", draft.Version, "usr_approver");
+        Assert.Equal((RecipeStatus.Approved, "usr_approver"), (approved.Status, approved.ApprovedBy));
+        var view = (await commands.RecipesAsync(default)).Single(r => r.Ppid == "PH-DEMO-B");
+        Assert.Equal([RecipeStatus.Superseded, RecipeStatus.Approved], view.Versions.Select(v => v.Status));
+        Assert.True(view.MatchesGolden);
+        Assert.Equal(200, (await commands.ExecuteAsync(Rcmd.Start, "SIM-NEW-B", default)).Status);
+
+        Assert.Equal("not_draft", Assert.Throws<RecipeException>(() => commands.Approve("PH-DEMO-B", draft.Version, "u")).Error);
+        Assert.Equal("unknown_recipe", (await Assert.ThrowsAsync<RecipeException>(() => commands.UploadAsync("PH-NOPE", "u", default))).Error);
+        Assert.Equal("invalid_actor", (await Assert.ThrowsAsync<RecipeException>(() => commands.DownloadAsync("PH-DEMO-B", "", default))).Error);
+    }
+
+    [Fact]
+    public async Task Recipe_http_routes_map_errors_to_status_codes()
+    {
+        await using var api = CommandApi.Create(commands, link, $"http://127.0.0.1:{httpPort}", Token);
+        await api.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{httpPort}") };
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token);
+        var list = await http.GetFromJsonAsync<JsonElement>("/recipes");
+        Assert.Equal(2, list.GetProperty("recipes").GetArrayLength());
+        Assert.True(list.GetProperty("recipes")[0].GetProperty("matchesGolden").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync("/recipes/PH-DEMO-A/upload", new { actor = "u" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.PostAsJsonAsync("/recipes/PH-NOPE/download", new { actor = "u" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsJsonAsync("/recipes/PH-DEMO-A/versions/1/approve", new { actor = "u" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync("/recipes/PH-DEMO-A/download", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync("/recipes/PH-DEMO-A/download", new { actor = "u" })).StatusCode);
     }
 
     [Fact]

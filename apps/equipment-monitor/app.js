@@ -5,6 +5,7 @@ let state = null, busy = false, connected = false, messageTimer;
 let loginSession = null;
 let quality = {key: null, lot: null, wafer: null, selected: null, layout: null, loading: false};
 let analytics = {key: null, data: null, review: null, loading: false};
+let recipes = {items: null, fetchedAt: 0, loading: false, busy: false, error: null};
 let followUp = {cases: [], selected: null, detail: null, fetchedAt: 0, loading: false, busy: false};
 const DEFECT_TYPES = ['PARTICLE', 'MURA', 'OPEN', 'SHORT'];
 // 同源部署時為空字串；前後分離（Cloudflare Pages）時由 config.js 指定後端 API 網址。
@@ -120,6 +121,7 @@ function render() {
   renderQualityState();
   renderAnalyticsState();
   renderFollowUpState();
+  renderRecipeState();
   $('event-rows').innerHTML = state.events.length ? state.events.map(e => `<tr><td class="mono">${time(e.at)}</td><td><span class="event-kind ${e.kind==='ALARM'?'alarm':''}">${esc(e.kind)}</span></td><td class="mono">${esc(e.waferId || e.lotId || '—')}</td><td>${esc(eventDetail(e))}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">等待第一筆 sensor 事件。</td></tr>';
   updateControls();
 }
@@ -276,6 +278,62 @@ function drawAnalytics() {
   $('an-lots').innerHTML = data.lots.length ? data.lots.slice(-6).reverse().map(l => `<tr class="${l.lotId === current ? 'selected' : ''}"><td class="mono">${esc(l.lotId)}</td><td>${l.waferCount}</td><td>${l.defectCount}</td><td>${percent(l.panelYield)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">尚無資料</td></tr>';
   const categories = Object.entries(holds?.byCategory || {});
   $('an-categories').innerHTML = categories.length ? categories.map(([k, v]) => `<span class="category">${esc(HOLD_NAMES[k] || k)} <b>${v}</b></span>`).join('') : `<p class="muted">${holds ? '尚無 hold' : '—'}</p>`;
+}
+
+// 配方管理（EAP 模式）：每 10 秒讀一次 EAP（會以 S7F5 讀取機台上的配方），操作後立即重讀。
+const RECIPE_STATUS = {APPROVED:['golden','good'], DRAFT:['草稿','warn'], SUPERSEDED:['已取代','neutral']};
+function renderRecipeState() {
+  const enabled = state?.mode === 'EAP';
+  $('recipes').hidden = !enabled;
+  document.querySelector('.recipe-nav').hidden = !enabled;
+  if (!enabled || recipes.loading || Date.now() - recipes.fetchedAt < 10000) return;
+  loadRecipes();
+}
+
+async function loadRecipes() {
+  recipes.loading = true;
+  try { recipes.items = (await request('/api/recipes')).recipes; recipes.error = null; }
+  catch(error) { recipes.error = error.message; }
+  finally { recipes.fetchedAt = Date.now(); recipes.loading = false; }
+  drawRecipes();
+}
+
+async function recipeAction(ppid, action, version) {
+  if (recipes.busy || !connected) return;
+  recipes.busy = true;
+  drawRecipes();
+  const path = version ? `/api/recipes/${encodeURIComponent(ppid)}/versions/${version}/approve` : `/api/recipes/${encodeURIComponent(ppid)}/${action}`;
+  try {
+    const reply = await request(path, {});
+    notify({upload: reply.created ? `已上傳機台配方，建立草稿 v${reply.version?.version}` : `機台配方與 v${reply.version?.version} 相同，未建立新版本`,
+            download: `已下載 golden v${reply.version?.version} 到機台`, approve: `v${version} 已核准為 golden`}[action]);
+  } catch(error) { notify(error.message, true); }
+  finally { recipes.busy = false; recipes.fetchedAt = 0; await loadRecipes(); }
+}
+
+function drawRecipes() {
+  const items = recipes.items;
+  if (!items) { $('recipe-status').textContent = recipes.error ? 'EAP 暫時無法連線' : '讀取中'; $('recipe-status').className = 'badge ' + (recipes.error ? 'warn' : 'neutral'); return; }
+  const mismatched = items.filter(r => r.matchesGolden === false).length;
+  const offline = items.some(r => r.onEquipment === null);
+  $('recipe-status').textContent = offline ? '機台離線，只顯示主檔' : mismatched ? `${mismatched} 個配方與 golden 不一致` : '機台配方與 golden 一致';
+  $('recipe-status').className = 'badge ' + (mismatched ? 'warn' : offline ? 'neutral' : 'good');
+  const disabled = recipes.busy || !connected ? 'disabled' : '';
+  const short = hash => hash ? hash.slice(0, 12) : '—';
+  $('recipe-list').innerHTML = items.map(r => {
+    const equipment = r.onEquipment === null ? '<span class="badge neutral">機台離線</span>'
+      : !r.onEquipment ? '<span class="badge warn">機台上沒有此配方</span>'
+      : r.matchesGolden ? `<span class="badge good">一致 · v${r.equipmentVersion}</span>`
+      : `<span class="badge warn">不一致${r.equipmentVersion ? ' · 等於 v' + r.equipmentVersion : ' · 未登錄內容'}</span>`;
+    const versions = r.versions.slice().reverse().map(v => { const [label, tone] = RECIPE_STATUS[v.status] || [v.status, 'neutral']; return `<tr><td class="mono">v${v.version}</td><td><span class="badge ${tone}">${label}</span></td><td class="mono">${short(v.sha256)}</td><td>${esc(v.source === 'BASELINE' ? '基準' : '機台上傳')} · ${esc(v.createdBy)}</td><td>${v.approvedBy && v.source !== 'BASELINE' ? '核准 ' + esc(v.approvedBy) : ''}${v.status === 'DRAFT' ? `<button class="button" data-approve="${esc(r.ppid)}" data-version="${v.version}" ${disabled}>核准為 golden</button>` : ''}</td></tr>`; }).join('');
+    return `<article class="recipe"><div class="recipe-head"><div><h3 class="mono">${esc(r.ppid)}</h3><p>golden v${r.golden.version} · <span class="mono">${short(r.golden.sha256)}</span></p></div>${equipment}</div>
+      <div class="recipe-meta"><span>機台雜湊</span><b class="mono">${short(r.equipmentSha256)}</b></div>
+      <table class="recipe-versions"><thead><tr><th>版本</th><th>狀態</th><th>SHA-256</th><th>來源</th><th></th></tr></thead><tbody>${versions}</tbody></table>
+      <div class="case-buttons"><button class="button" data-upload="${esc(r.ppid)}" ${disabled}>上傳機台配方（S7F5）</button><button class="button ${r.matchesGolden === false || r.onEquipment === false ? 'primary' : ''}" data-download="${esc(r.ppid)}" ${disabled}>下載 golden 到機台（S7F3）</button></div></article>`;
+  }).join('');
+  document.querySelectorAll('[data-upload]').forEach(b => b.addEventListener('click', () => recipeAction(b.dataset.upload, 'upload')));
+  document.querySelectorAll('[data-download]').forEach(b => b.addEventListener('click', () => recipeAction(b.dataset.download, 'download')));
+  document.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', () => recipeAction(b.dataset.approve, 'approve', b.dataset.version)));
 }
 
 const CASE_STATUS = {OPEN:['已建立','neutral'], MONITORING:['追蹤中','good'], REVIEW_REQUESTED:['待再次複判','warn'], HELD:['已再次 hold','warn'], ESCALATED:['建議隔離','warn'], CLOSED:['已結案','neutral']};

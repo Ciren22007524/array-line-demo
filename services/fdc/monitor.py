@@ -343,6 +343,10 @@ class Monitor:
                 self.event('EAP_RMS_CHECK', ok=item.get('ok'), ppid=item.get('ppid'), reason=item.get('reason'))
                 if item.get('ok') is False:
                     self.alarm('RECIPE_MISMATCH', f"配方檢查未通過：{item.get('reason')}")
+            elif kind == 'RECIPE':
+                # RMS 配方管理動作（上傳、核准、下載）只記錄履歷，不影響批次狀態。
+                self.event('EAP_RECIPE', ppid=item.get('ppid'), action=item.get('action'),
+                           version=item.get('recipeVersion'), actor=item.get('actor'), reason=item.get('reason'))
         # 全部出料後才完成；若仍有待複判異常或 release 尚未同步，等人工 release 完成後再完成，不覆蓋 hold。
         mes = self.state['mes']
         if (run and all(w['completed'] for w in run['wafers']) and mes['desired'] == 'ACTIVE'

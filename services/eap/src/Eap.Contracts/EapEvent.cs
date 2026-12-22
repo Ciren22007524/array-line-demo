@@ -28,6 +28,12 @@ public sealed record EapEvent
     /// <summary>RMS_CHECK：配方檢查是否通過；Reason 為未通過原因。</summary>
     public bool? Ok { get; init; }
     public string? Reason { get; init; }
+    /// <summary>RECIPE：UPLOADED、APPROVED、DOWNLOADED。</summary>
+    public string? Action { get; init; }
+    public int? RecipeVersion { get; init; }
+    public string? Sha256 { get; init; }
+    /// <summary>RECIPE：執行操作的人（monitor 傳入的登入身分）。</summary>
+    public string? Actor { get; init; }
     /// <summary>INSPECTION：檢查站回報的缺陷（座標 mm、尺寸 µm）。</summary>
     public IReadOnlyList<Defect>? Defects { get; init; }
     public SecsRef? Secs { get; init; }
@@ -58,4 +64,5 @@ public static class EventKind
     public const string Connection = "CONNECTION";
     public const string RmsCheck = "RMS_CHECK";
     public const string Inspection = "INSPECTION";
+    public const string Recipe = "RECIPE";
 }

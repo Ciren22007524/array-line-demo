@@ -39,7 +39,11 @@ var running = link.RunAsync(cancellation.Token);
 var token = Environment.GetEnvironmentVariable("EAP_SERVICE_TOKEN");
 if (!string.IsNullOrEmpty(token))
 {
-    var api = CommandApi.Create(new CommandService(link, sink, sequencer, log), link, options.CommandUrl, token);
+    // RMS 配方主檔：設定 EAP_RECIPE_STORE 時保存到該 JSON 檔，否則只在記憶體（重啟回到基準版本）。
+    var recipeStore = Environment.GetEnvironmentVariable("EAP_RECIPE_STORE") is { Length: > 0 } recipePath ? recipePath : null;
+    var recipes = new RecipeStore(recipeStore);
+    log.Event("eap.recipe_store", new() { ["path"] = recipeStore, ["recipes"] = recipes.Ppids.Count });
+    var api = CommandApi.Create(new CommandService(link, sink, sequencer, log, recipes), link, options.CommandUrl, token);
     await api.StartAsync(cancellation.Token);
     log.Event("eap.command_api", new() { ["url"] = options.CommandUrl });
     await running;

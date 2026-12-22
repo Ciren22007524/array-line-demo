@@ -116,6 +116,23 @@ public static class Ack
     public const byte Accepted = 0;
 }
 
+/// <summary>S7F4 ACKC7。</summary>
+public static class AckC7
+{
+    public const byte PermissionNotGranted = 1;
+    public const byte LengthError = 2;
+    public const byte PpidNotFound = 4;
+
+    public static string Describe(byte code) => code switch
+    {
+        0 => "accepted",
+        PermissionNotGranted => "permission not granted",
+        LengthError => "length error",
+        PpidNotFound => "PPID not found",
+        _ => $"ACKC7 {code}",
+    };
+}
+
 /// <summary>S6F23 RSDC：要求機台補送或清除暫存訊息。</summary>
 public static class Rsdc
 {
