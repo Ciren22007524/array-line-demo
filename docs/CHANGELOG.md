@@ -298,6 +298,27 @@
   排除本批前後的差異、批次評估四種狀態、hold 統計、快取、MES／缺陷服務離線、monitor 轉呼叫與參數檢查。
 - 整套 compose 跑兩批正常、兩批微粒污染：第二批微粒污染判定 OUT_OF_CONTROL，管制圖與判讀一致；Chromium 1440px／390px 截圖確認。
 
+## 放行後追蹤
+
+**新增**
+- 放行後追蹤服務（`services/follow-up`，:8088）：monitor 在 MES 確認 release 後經 outbox 建立案件，
+  服務向 MES、缺陷檢查與統計分析收集證據，背景每 10 秒更新；放行後缺陷超出管制界限時轉「待再次複判」。
+- 背景檢查找出從未 hold、但缺陷超出管制界限的批次，主動建立品質案件。
+- 人工決定：確認放行並結案、再次 hold（MES）、解除本服務造成的 hold；批次已完工時標示建議隔離（ESCALATED）。
+- 畫面新增「放行後追蹤」區塊：案件清單、證據（觸發原因、MES 履歷、檢查結果、管制圖判讀）、FDC 異常、處理紀錄與操作。
+- README「後續規劃」改為「品質閉環」：三個規劃項目都已完成。
+
+**設計考量**
+- release 成功與建立案件寫在同一個交易（outbox），追蹤服務離線不會漏案；caseId 冪等。
+- 背景檢查不自動 hold，寫 MES 一律由登入者決定；actor 由 monitor 依登入身分填入，不採用前端送來的值。
+- 只解除自己造成的 hold，MES 已在 hold 時拒絕，避免和 FDC 複判流程互相覆蓋。
+
+**驗證**
+- `tests/follow_up.py`（12 項）：冪等與衝突、欄位檢查、狀態轉換、單一來源離線、品質案件只建一次、三種決定與 MES 呼叫、
+  MES 錯誤時狀態不變、已完工轉 ESCALATED、HTTP 端點、monitor 在 release 後建立案件、畫面路由覆寫 actor 與 CSRF。
+- 整套 compose 跑 measurement、disconnect、recipe（release 案件建立並結案）與 particle（品質案件、再次 hold → ESCALATED）；
+  Chromium 1440px／390px 截圖確認。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。

@@ -31,6 +31,7 @@ flowchart LR
   MES["MES（Java 25）<br/>services/mes"]
   DEF["缺陷檢查（Python）<br/>services/defect-inspection"]
   ANA["統計分析（Python）<br/>services/analytics"]
+  FUP["放行後追蹤（Python）<br/>services/follow-up"]
 
   SIM <-- "SECS-II / HSMS" --> HOST
   HOST -- "JSON 事件" --> BROKER --> SRC --> FDC --> SYNC
@@ -42,6 +43,9 @@ flowchart LR
   DEF --> ANA
   MES --> ANA
   ANA -- "良率 · 管制圖 · hold 統計" --> MON
+  MON -- "release 後建立案件（outbox）" --> FUP
+  ANA --> FUP
+  FUP -- "人工決定再次 hold" --> MES
 ```
 
 monitor 有兩種資料來源：預設 `EQUIPMENT_SOURCE=simulator` 使用內建的 Python 模擬器（只需 monitor 與 MES）；
@@ -67,6 +71,8 @@ monitor 有兩種資料來源：預設 `EQUIPMENT_SOURCE=simulator` 使用內建
 注入「微粒污染」會讓檢查站看到一群集中的微粒，面板良率明顯下降；這不是 FDC 異常、不會 hold。
 統計分析區塊把每片缺陷數畫成 c 管制圖（以其他批次為基準計算界限），先跑兩批正常的，再跑一批微粒污染，
 就能看到該批超出 UCL；另有缺陷 Pareto、面板位置分布，以及由 MES 履歷算出的 hold 比例與平均 hold 時間。
+每次 release 後，放行後追蹤區塊會建立案件、收集 MES 履歷、檢查結果與管制圖判讀；缺陷超出管制界限但從未 hold 的批次
+也會自動開案，由工程師決定確認放行、再次 hold，或在批次已完工時標示建議隔離。
 
 改用 C# 模擬機台＋EAP（`EQUIPMENT_SOURCE=eap`）時，同一個畫面另有兩個情境：機台斷線 → stale hold → EAP 自動重連 → release；
 配方遭竄改 → 開工被 RMS 擋下 → hold → release。`python3 tests/demo_scenario.py --scenario measurement|disconnect|recipe|particle` 可自動跑完。
@@ -168,25 +174,30 @@ sequenceDiagram
 | `services/fdc` | monitor：機台模擬、FDC 規則、MES 同步與監控 HTTP 服務（Python 3.11+、Flask）。 |
 | `services/defect-inspection` | 缺陷檢查：接收 S05 檢查結果、依面板判定 OK／NG、缺陷分布與批次良率，見 [README](services/defect-inspection/README.md)。 |
 | `services/analytics` | 統計分析：結合缺陷與 MES 履歷，計算良率、Pareto、c 管制圖與 hold 統計，見 [README](services/analytics/README.md)。 |
+| `services/follow-up` | 放行後追蹤：release 後建立案件、關聯證據、超出管制界限時要求再次複判，見 [README](services/follow-up/README.md)。 |
 | `services/common` | 品質服務共用的 HTTP 骨架（內部 token、錯誤格式、服務間呼叫）與 Docker 映像。 |
 | `simulator` | 三片六站流片、sensor ON/OFF、卡片／超限／斷線模擬與站位標籤設定。 |
 | `apps` | 同源監控畫面，追蹤片號、sensor、FDC 與事件。 |
 | `contracts` | MES API 與監控事件契約。 |
 | `demo` | MES 展示腳本，全部使用明確標示的測試資料。 |
 
-## 後續規劃
+## 品質閉環
 
-目前完成「異常判斷 → hold → 人工複判 → release」閉環、片級缺陷檢查與統計分析。之後往放行後的追蹤延伸，`services/` 下已預留對應目錄：
+設備異常與放行後的品質問題都有對應的處理路徑：
 
-| 規劃 | 內容 |
-| --- | --- |
-| 放行後追蹤（`services/follow-up`） | release 之後持續追蹤，關聯證據並支援再次複判 |
+| 階段 | 服務 | 做什麼 |
+| --- | --- | --- |
+| 異常判斷 | FDC（`services/fdc`） | 量測超限、停留過久、資料過期、設備警報 → MES hold |
+| 人工複判 | monitor、MES | 工程師填寫原因後 release，MES 留下履歷 |
+| 片級檢查 | 缺陷檢查（`services/defect-inspection`） | 每片缺陷座標、面板判定與良率 |
+| 統計分析 | 統計分析（`services/analytics`） | Pareto、c 管制圖與判讀、hold 統計 |
+| 放行後追蹤 | 放行後追蹤（`services/follow-up`） | release 後持續追蹤、關聯證據、超出管制界限時再次複判 |
 
 ## 詳細文件
 
 - [MES 服務](docs/mes.md)：原生啟動、編譯、測試與展示腳本
 - [EAP 與模擬機台](services/eap/README.md)：SECS 訊息、SVID、連線狀態機與測試
-- [缺陷檢查](services/defect-inspection/README.md)、[統計分析](services/analytics/README.md)、[品質服務 API](contracts/quality-api.md)
+- [缺陷檢查](services/defect-inspection/README.md)、[統計分析](services/analytics/README.md)、[放行後追蹤](services/follow-up/README.md)、[品質服務 API](contracts/quality-api.md)
 - [監控畫面操作](apps/README.md)、[監控契約](contracts/equipment-monitor.md)、[MES API](contracts/mes-api.md)
 - [儲存、備份與空間管理](docs/storage.md)
 - [本機開發（Poetry／IDE）](docs/local-development.md)

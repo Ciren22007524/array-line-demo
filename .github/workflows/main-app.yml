@@ -1,10 +1,10 @@
 name: Main app SSO
 on:
   pull_request:
-    paths: ['services/fdc/**', 'services/common/**', 'services/defect-inspection/**', 'services/analytics/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/common/**', 'services/defect-inspection/**', 'services/analytics/**', 'services/follow-up/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
   push:
     branches: [main]
-    paths: ['services/fdc/**', 'services/common/**', 'services/defect-inspection/**', 'services/analytics/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
+    paths: ['services/fdc/**', 'services/common/**', 'services/defect-inspection/**', 'services/analytics/**', 'services/follow-up/**', 'services/mes/**', 'services/eap/**', 'simulator/**', 'apps/equipment-monitor/**', 'apps/sso-test/**', 'tests/**', 'scripts/fetch_deps.py', 'pyproject.toml', 'poetry.lock', 'poetry.toml', 'array_demo/**', 'main.py', '.env.local.example', 'compose.yaml', 'compose.demo.yaml', 'cloudflare/public-demo/**', 'scripts/build_pages.py', 'compose.sso.yaml', 'compose.tunnel.yaml', '.dockerignore', '.env.example', '.github/workflows/main-app.yml']
 permissions:
   contents: read
 concurrency:
@@ -40,6 +40,7 @@ jobs:
       - run: python tests/eap_mode.py
       - run: python tests/defect_inspection.py
       - run: python tests/quality_analytics.py
+      - run: python tests/follow_up.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py
       - run: python tests/persistence_mes.py

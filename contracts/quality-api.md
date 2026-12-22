@@ -1,6 +1,6 @@
 # 品質服務 API（demo v1）
 
-品質服務是 monitor 之後的內部服務（缺陷檢查、統計分析），彼此與 monitor 之間以 JSON over HTTP 呼叫。所有資料都是展示用的模擬值。
+品質服務是 monitor 之後的內部服務（缺陷檢查、統計分析、放行後追蹤），彼此與 monitor 之間以 JSON over HTTP 呼叫。所有資料都是展示用的模擬值。
 
 - 除 `GET /health` 外都需要 `Authorization: Bearer <QUALITY_SERVICE_TOKEN>`（至少 32 字元，三個服務共用）。
 - POST 只接受 `application/json`，本文上限 256 KiB；未知欄位回 400。
@@ -77,3 +77,27 @@
 - limits 在基準少於 5 片時為 null，violations 為空。rule：BEYOND_UCL、BELOW_LCL、RUN_ABOVE_CENTER、RUN_BELOW_CENTER。
 - hold 原因分類：MEASUREMENT、DWELL、STALE、EQUIPMENT_ALARM、RECIPE、QUALITY、OTHER。
 - `GET /lots/{lotId}` 的 status：IN_CONTROL、OUT_OF_CONTROL、INSUFFICIENT_BASELINE（其他批次少於 5 片）、NO_DATA。
+
+## 放行後追蹤（:8088）
+
+狀態與設計見 [services/follow-up](../services/follow-up/README.md)。
+
+| 方法與路徑 | 說明 |
+| --- | --- |
+| `GET /health` | `{"service":"follow-up","status":"up"}` |
+| `POST /cases` | 建立案件；caseId 冪等（新建 201、重送 200、同 caseId 內容不同 409 `case_conflict`） |
+| `GET /cases` | 最近 50 件；`?status=active` 只列 OPEN、MONITORING、REVIEW_REQUESTED |
+| `GET /cases/{caseId}` | 案件、證據與處理紀錄；不存在 404 `case_not_found` |
+| `POST /cases/{caseId}/notes` | `{"actor","comment"}` 加入註記 |
+| `POST /cases/{caseId}/review` | `{"actor","decision","comment"}`，decision：ACCEPT、HOLD、RELEASE |
+
+`POST /cases`（monitor 經 outbox 呼叫）：
+
+```json
+{"caseId": "8f0c…", "lotId": "SIM-1222-…", "trigger": "RELEASE", "actor": "usr_…",
+ "holdReason": "展示溫度超出設定上下限", "releaseReason": "注入的模擬故障",
+ "alarms": [{"code": "MEASUREMENT_LIMIT", "message": "展示溫度超出設定上下限", "waferId": "SIM-1222-…-01", "at": "2026-12-22T08:10:01Z"}]}
+```
+
+trigger：RELEASE（monitor 建立）或 QUALITY（服務背景檢查建立）。review 錯誤：409 `case_not_active`、`case_not_held`、
+`already_held`（MES 已在 hold）；MES 其他錯誤 502 `mes_rejected`，案件狀態不變。

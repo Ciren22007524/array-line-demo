@@ -9,6 +9,7 @@ RUN --mount=type=secret,id=proxy_ca \
 COPY services/common/*.py /app/services/common/
 COPY services/defect-inspection/*.py /app/services/defect-inspection/
 COPY services/analytics/*.py /app/services/analytics/
+COPY services/follow-up/*.py /app/services/follow-up/
 RUN mkdir /data && chown 10001:10001 /data && chmod -R a+rX /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 10001:10001
