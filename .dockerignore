@@ -22,6 +22,8 @@
 !services/defect-inspection/*.py
 !services/analytics/
 !services/analytics/*.py
+!services/follow-up/
+!services/follow-up/*.py
 !simulator/
 !simulator/*.py
 !simulator/layout.json

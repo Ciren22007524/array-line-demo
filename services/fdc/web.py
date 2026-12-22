@@ -274,6 +274,35 @@ def create_app(monitor=None, config=None):
                 return jsonify(error='not_found'), 404
             return quality_get('analytics', f'/lots/{lot_id}')
 
+        @app.get('/api/follow-up/cases')
+        def follow_up_cases():
+            return quality_get('followup', '/cases')
+
+        @app.get('/api/follow-up/cases/<case_id>')
+        def follow_up_case(case_id):
+            if not QUALITY_ID.match(case_id):
+                return jsonify(error='not_found'), 404
+            return quality_get('followup', f'/cases/{case_id}')
+
+        @app.post('/api/follow-up/cases/<case_id>/<action>')
+        def follow_up_action(case_id, action):
+            """人工註記與複判決定；actor 一律取自登入身分（或公開展示的固定身分），不採用前端送來的值。"""
+            client = monitor.quality.get('followup')
+            if client is None:
+                return jsonify(error='quality_disabled', message='未設定放行後追蹤服務'), 404
+            if action not in ('notes', 'review') or not QUALITY_ID.match(case_id):
+                return jsonify(error='not_found'), 404
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict):
+                return jsonify(error='Expected object'), 400
+            body = {key: payload[key] for key in ('comment', 'decision') if key in payload}
+            body['actor'] = (g.user if public else session['user'])['sub']
+            try:
+                status, reply = client.post(f'/cases/{case_id}/{action}', body)
+            except ValueError as error:
+                return jsonify(error='quality_unavailable', message=str(error)), 503
+            return jsonify(reply), status
+
         @app.get('/api/quality/<kind>/<item_id>')
         def quality_item(kind, item_id):
             if kind not in ('wafers', 'lots') or not QUALITY_ID.match(item_id):

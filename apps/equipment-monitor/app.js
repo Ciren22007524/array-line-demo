@@ -5,6 +5,7 @@ let state = null, busy = false, connected = false, messageTimer;
 let loginSession = null;
 let quality = {key: null, lot: null, wafer: null, selected: null, layout: null, loading: false};
 let analytics = {key: null, data: null, review: null, loading: false};
+let followUp = {cases: [], selected: null, detail: null, fetchedAt: 0, loading: false, busy: false};
 const DEFECT_TYPES = ['PARTICLE', 'MURA', 'OPEN', 'SHORT'];
 // 同源部署時為空字串；前後分離（Cloudflare Pages）時由 config.js 指定後端 API 網址。
 const API = String(window.ARRAY_API_BASE || '').replace(/\/$/, '');
@@ -118,6 +119,7 @@ function render() {
   }
   renderQualityState();
   renderAnalyticsState();
+  renderFollowUpState();
   $('event-rows').innerHTML = state.events.length ? state.events.map(e => `<tr><td class="mono">${time(e.at)}</td><td><span class="event-kind ${e.kind==='ALARM'?'alarm':''}">${esc(e.kind)}</span></td><td class="mono">${esc(e.waferId || e.lotId || '—')}</td><td>${esc(eventDetail(e))}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">等待第一筆 sensor 事件。</td></tr>';
   updateControls();
 }
@@ -274,6 +276,79 @@ function drawAnalytics() {
   $('an-lots').innerHTML = data.lots.length ? data.lots.slice(-6).reverse().map(l => `<tr class="${l.lotId === current ? 'selected' : ''}"><td class="mono">${esc(l.lotId)}</td><td>${l.waferCount}</td><td>${l.defectCount}</td><td>${percent(l.panelYield)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">尚無資料</td></tr>';
   const categories = Object.entries(holds?.byCategory || {});
   $('an-categories').innerHTML = categories.length ? categories.map(([k, v]) => `<span class="category">${esc(HOLD_NAMES[k] || k)} <b>${v}</b></span>`).join('') : `<p class="muted">${holds ? '尚無 hold' : '—'}</p>`;
+}
+
+const CASE_STATUS = {OPEN:['已建立','neutral'], MONITORING:['追蹤中','good'], REVIEW_REQUESTED:['待再次複判','warn'], HELD:['已再次 hold','warn'], ESCALATED:['建議隔離','warn'], CLOSED:['已結案','neutral']};
+const CASE_ACTIONS = {OPENED:'建立案件', MONITORING:'開始追蹤', REVIEW_REQUESTED:'要求再次複判', NOTE:'註記', ACCEPTED:'確認放行並結案', HELD:'再次 hold', RELEASED:'解除 hold 並結案', ESCALATED:'無法 hold（已完工），建議隔離'};
+const caseTime = text => text ? new Date(text).toLocaleTimeString('zh-TW', {hour12:false}) : '—';
+
+// 放行後追蹤：每 5 秒更新案件清單；選取的案件另取完整內容（證據與處理紀錄）。
+function renderFollowUpState() {
+  const enabled = !!state?.quality?.services.includes('followup');
+  $('follow-up').hidden = !enabled;
+  document.querySelector('.followup-nav').hidden = !enabled;
+  if (!enabled || followUp.loading || Date.now() - followUp.fetchedAt < 5000) return;
+  loadFollowUp();
+}
+
+async function loadFollowUp() {
+  followUp.loading = true;
+  try {
+    followUp.cases = (await request('/api/follow-up/cases')).cases;
+    if (!followUp.cases.some(c => c.caseId === followUp.selected)) followUp.selected = followUp.cases.find(c => ['REVIEW_REQUESTED','HELD','OPEN','MONITORING'].includes(c.status))?.caseId || followUp.cases[0]?.caseId || null;
+    followUp.detail = followUp.cases.find(c => c.caseId === followUp.selected) || null;
+  } catch(error) {
+    $('followup-status').textContent = '追蹤服務暫時無法連線';
+    $('followup-status').className = 'badge warn';
+  } finally { followUp.fetchedAt = Date.now(); followUp.loading = false; }
+  drawFollowUp();
+}
+
+async function caseAction(action, decision) {
+  const comment = $('case-comment')?.value || '';
+  if (!comment.trim()) { notify('請填寫說明', true); return; }
+  if (followUp.busy || !connected) return;
+  followUp.busy = true;
+  drawFollowUp();
+  try {
+    followUp.detail = await request(`/api/follow-up/cases/${encodeURIComponent(followUp.selected)}/${action}`, decision ? {decision, comment} : {comment});
+    notify({notes:'已加入註記', ACCEPT:'已確認放行並結案', HOLD:followUp.detail.status === 'ESCALATED' ? '批次已完工，MES 不可 hold；已標示建議隔離' : '已請 MES 再次 hold', RELEASE:'已解除 hold 並結案'}[decision || action]);
+    followUp.fetchedAt = 0;
+  } catch(error) { notify(error.message, true); }
+  finally { followUp.busy = false; drawFollowUp(); }
+}
+
+function drawFollowUp() {
+  const cases = followUp.cases, active = cases.filter(c => ['REVIEW_REQUESTED','HELD','ESCALATED'].includes(c.status));
+  $('followup-status').textContent = !cases.length ? '沒有案件' : active.length ? `${active.length} 件需要處理` : `${cases.length} 件 · 無待處理`;
+  $('followup-status').className = 'badge ' + (active.length ? 'warn' : cases.length ? 'good' : 'neutral');
+  $('case-rows').innerHTML = cases.length ? cases.map(c => { const [label, tone] = CASE_STATUS[c.status] || [c.status, 'neutral']; return `<tr class="case-row ${c.caseId === followUp.selected ? 'selected' : ''}" data-case="${esc(c.caseId)}" tabindex="0"><td><span class="badge ${tone}">${esc(label)}</span></td><td class="mono">${esc(c.lotId)}</td><td>${c.trigger === 'RELEASE' ? 'FDC release' : '品質異常'}</td><td class="mono">${caseTime(c.openedAt)}</td></tr>`; }).join('') : '<tr><td colspan="4" class="empty">release 後或發現品質異常時會建立案件。</td></tr>';
+  document.querySelectorAll('.case-row').forEach(row => {
+    const select = () => { followUp.selected = row.dataset.case; followUp.detail = cases.find(c => c.caseId === followUp.selected); drawFollowUp(); };
+    row.addEventListener('click', select);
+    row.addEventListener('keydown', event => { if (event.key === 'Enter') select(); });
+  });
+  const c = followUp.detail;
+  if (!c) { $('case-detail').innerHTML = '<p class="muted">選擇案件查看證據與處理紀錄。</p>'; return; }
+  const ev = c.evidence || {}, mes = ev.mes, insp = ev.inspection, an = ev.analytics;
+  const open = ['OPEN','MONITORING','REVIEW_REQUESTED'].includes(c.status);
+  const typing = document.activeElement?.id === 'case-comment' ? $('case-comment').value : '';
+  const evidence = [
+    `<div><span>觸發原因</span><strong>${esc(c.holdReason || '—')}</strong>${c.releaseReason ? `<em>release：${esc(c.releaseReason)}</em>` : ''}</div>`,
+    `<div><span>MES</span><strong>${mes ? esc(mes.status) : '—'}</strong><em>${mes ? mes.history.map(h => `${h.type}${h.reason ? '（' + esc(h.reason).slice(0, 24) + '）' : ''}`).join(' → ') : esc(ev.errors?.mes || '')}</em></div>`,
+    `<div><span>缺陷檢查</span><strong>${insp ? percent(insp.panelYield) : '—'}</strong><em>${insp ? `${insp.waferCount} 片 · ${insp.defectCount} 顆缺陷 · NG 面板 ${insp.wafers.reduce((n, w) => n + w.ngPanels, 0)}` : esc(ev.errors?.inspection || '尚無檢查結果')}</em></div>`,
+    `<div><span>管制圖判讀</span><strong class="${an?.status === 'OUT_OF_CONTROL' ? 'warn-text' : ''}">${an ? esc(an.status) : '—'}</strong><em>${an?.limits ? `UCL ${an.limits.ucl} · ${an.violations.length} 片超出` : esc(ev.errors?.analytics || '基準資料不足')}</em></div>`,
+  ].join('');
+  const alarms = (c.alarms || []).map(a => `<li><b>${esc(a.code)}</b> ${esc(a.message)}${a.waferId ? ' · ' + esc(a.waferId) : ''}</li>`).join('');
+  const timeline = c.timeline.slice().reverse().map(t => `<li><span class="mono">${caseTime(t.at)}</span><b>${esc(CASE_ACTIONS[t.action] || t.action)}</b><em>${esc(t.actor)}</em>${t.comment ? `<p>${esc(t.comment)}</p>` : ''}</li>`).join('');
+  const disabled = followUp.busy || !connected ? 'disabled' : '';
+  $('case-detail').innerHTML = `<div class="case-head"><div><span class="mono">${esc(c.lotId)}</span><h3>${esc((CASE_STATUS[c.status] || [c.status])[0])}${c.conclusion ? ` · ${esc(c.conclusion)}` : ''}</h3></div><small class="mono">更新 ${caseTime(c.updatedAt)}</small></div>
+    <div class="evidence">${evidence}</div>${alarms ? `<h4>FDC 異常</h4><ul class="case-alarms">${alarms}</ul>` : ''}
+    <h4>處理紀錄</h4><ol class="timeline">${timeline}</ol>
+    ${c.status === 'CLOSED' ? '' : `<div class="case-form"><textarea id="case-comment" maxlength="512" rows="2" placeholder="說明複判結果或處置"></textarea><div class="case-buttons"><button class="button" data-action="notes" ${disabled}>加入註記</button>${open ? `<button class="button primary" data-decision="ACCEPT" ${disabled}>確認放行並結案</button><button class="button" data-decision="HOLD" ${disabled}>再次 hold</button>` : ''}${c.status === 'HELD' ? `<button class="button primary" data-decision="RELEASE" ${disabled}>解除 hold 並結案</button>` : ''}</div></div>`}`;
+  if (typing) { $('case-comment').value = typing; $('case-comment').focus(); }
+  document.querySelectorAll('#case-detail [data-action]').forEach(b => b.addEventListener('click', () => caseAction('notes')));
+  document.querySelectorAll('#case-detail [data-decision]').forEach(b => b.addEventListener('click', () => caseAction('review', b.dataset.decision)));
 }
 
 async function poll() {

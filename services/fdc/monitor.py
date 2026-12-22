@@ -143,6 +143,17 @@ class Monitor:
             self.outbox_retry_at = self.clock() + min(30, 2 ** min(attempts, 5))
             return
 
+    def open_follow_up(self, lot_id, release):
+        """MES 確認 release 後建立放行後追蹤案件；證據由追蹤服務向 MES、缺陷檢查與統計分析收集。"""
+        resolved = [a for a in self.state['alarms'] if a['resolvedAt']]
+        iso = lambda seconds: datetime.fromtimestamp(seconds, timezone.utc).isoformat().replace('+00:00', 'Z')
+        self.send_later('followup', '/cases', {
+            'caseId': uuid4().hex, 'lotId': lot_id, 'trigger': 'RELEASE', 'actor': release['actor'],
+            'holdReason': '；'.join(a['message'] for a in resolved)[:512], 'releaseReason': release['reason'],
+            'alarms': [{'code': a['code'], 'message': a['message'], 'waferId': a['waferId'], 'at': iso(a['at'])}
+                       for a in resolved[-20:]],
+        })
+
     def outbox_size(self):
         return self.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0]
 
@@ -232,6 +243,7 @@ class Monitor:
                            actor=fields['actor'])
                 if action == 'release':
                     mes['releaseRequested'] = False
+                    self.open_follow_up(run['lotId'], fields)
             if mes['actual'] != desired:
                 raise RuntimeError(f'MES 狀態 {mes["actual"]}，預期 {desired}；需人工確認')
             mes['error'] = None
@@ -537,7 +549,7 @@ def check_demo_bind(host, environ):
     raise ValueError('DEMO_MODE only binds to 127.0.0.1 (or 0.0.0.0 inside the demo container with DEMO_CONTAINER=1)')
 
 
-QUALITY_SERVICES = {'defects': 'DEFECT_INSPECTION_URL', 'analytics': 'ANALYTICS_URL'}
+QUALITY_SERVICES = {'defects': 'DEFECT_INSPECTION_URL', 'analytics': 'ANALYTICS_URL', 'followup': 'FOLLOW_UP_URL'}
 
 
 def quality_clients(environ):

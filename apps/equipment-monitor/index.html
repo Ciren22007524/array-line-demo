@@ -13,6 +13,7 @@
     <a class="nav" href="#fdc"><span>⌁</span>FDC 量測</a>
     <a class="nav quality-nav" href="#quality" hidden><span>▣</span>缺陷檢查</a>
     <a class="nav analytics-nav" href="#analytics" hidden><span>◔</span>統計分析</a>
+    <a class="nav followup-nav" href="#follow-up" hidden><span>⟲</span>放行後追蹤</a>
     <a class="nav" href="#events"><span>≡</span>事件履歷</a>
     <div class="side-bottom"><span class="tiny-led"></span> LOCAL DEMONSTRATION<p>單機展示環境<br>所有片號與量測均為模擬資料</p></div>
   </aside>
@@ -75,6 +76,14 @@
           <div class="chart-block"><h3>c 管制圖 <span id="an-limits" class="subtle"></span></h3><svg id="c-chart" viewBox="0 0 600 220" role="img" aria-label="每片缺陷數管制圖"></svg><p id="an-violations" class="muted">—</p></div>
           <div class="chart-block"><h3>缺陷 Pareto</h3><div id="an-pareto" class="pareto"></div><h3>面板位置累計缺陷</h3><div id="an-heatmap" class="heatmap"></div></div>
           <div class="chart-block lots-block"><h3>近期批次</h3><table><thead><tr><th>批次</th><th>片</th><th>缺陷</th><th>良率</th></tr></thead><tbody id="an-lots"><tr><td colspan="4" class="empty">尚無資料</td></tr></tbody></table><h3>Hold 原因</h3><div id="an-categories" class="categories"></div></div>
+        </div>
+      </section>
+
+      <section class="panel followup-panel" id="follow-up" hidden>
+        <div class="panel-head"><div><h2>放行後追蹤 <span class="subtle">Follow-up</span></h2><p>release 後持續追蹤批次、關聯證據；放行後缺陷超出管制界限時要求再次複判</p></div><span class="badge neutral" id="followup-status">沒有案件</span></div>
+        <div class="followup-grid">
+          <div class="case-list"><table><thead><tr><th>狀態</th><th>批次</th><th>來源</th><th>建立</th></tr></thead><tbody id="case-rows"><tr><td colspan="4" class="empty">release 後或發現品質異常時會建立案件。</td></tr></tbody></table></div>
+          <div class="case-detail" id="case-detail"><p class="muted">選擇案件查看證據與處理紀錄。</p></div>
         </div>
       </section>
 

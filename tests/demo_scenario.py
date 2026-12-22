@@ -160,7 +160,38 @@ def check_quality(state, lot):
         review = call(f'/api/analytics/lots/{lot}')
         step(f'統計分析：累計 {overview["waferCount"]} 片，本批管制圖判讀 {review["status"]}，'
              f'hold {overview["holds"]["heldLots"]}/{overview["holds"]["lots"]} 批')
+        if 'followup' in state['quality']['services']:
+            check_follow_up(state, lot, review['status'])
     return summary
+
+
+def find_case(lot, trigger, timeout=60):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        cases = [c for c in call('/api/follow-up/cases')['cases'] if c['lotId'] == lot and c['trigger'] == trigger]
+        if cases:
+            return cases[0]
+        time.sleep(2)
+    raise AssertionError(f'no {trigger} follow-up case for {lot}')
+
+
+def check_follow_up(state, lot, review_status):
+    """release 過的批次要有 RELEASE 案件並可結案；超出管制界限的未 hold 批次要有 QUALITY 案件。"""
+    released = any(e['kind'] == 'MES_RELEASE' for e in state['events'])
+    if released:
+        case = find_case(lot, 'RELEASE')
+        assert case['evidence'].get('mes', {}).get('history'), case['evidence']
+        closed = call(f'/api/follow-up/cases/{case["caseId"]}/review', {'decision': 'ACCEPT', 'comment': '展示：放行後追蹤確認無影響'})
+        assert closed['status'] == 'CLOSED', closed
+        step(f'放行後追蹤：release 後建立案件並收集證據，人工確認後結案')
+    elif review_status == 'OUT_OF_CONTROL':
+        case = find_case(lot, 'QUALITY')
+        assert case['status'] == 'REVIEW_REQUESTED', case
+        decided = call(f'/api/follow-up/cases/{case["caseId"]}/review', {'decision': 'HOLD', 'comment': '展示：缺陷群集，要求再次 hold'})
+        assert decided['status'] in ('HELD', 'ESCALATED'), decided
+        if decided['status'] == 'HELD':
+            decided = call(f'/api/follow-up/cases/{case["caseId"]}/review', {'decision': 'RELEASE', 'comment': '展示：確認後放行'})
+        step(f'放行後追蹤：品質異常批次自動建立案件，再次複判結果 {decided["status"]}（{decided.get("conclusion")}）')
 
 if __name__ == '__main__':
     main()

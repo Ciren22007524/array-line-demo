@@ -53,6 +53,8 @@ MES 繼續由 Java 25 服務提供，不改變原有 API。
 | `GET /api/state` | mode、now、layout、settings、run、alarms、mes、quality 與最近 80 筆 events |
 | `GET /api/quality/layout`、`/api/quality/lots/{lotId}`、`/api/quality/wafers/{waferId}` | 轉呼叫缺陷檢查服務（見[品質服務 API](quality-api.md)）；未設定時 404 `quality_disabled`，服務離線 503 |
 | `GET /api/analytics/summary?lotId=…`、`/api/analytics/lots/{lotId}` | 轉呼叫統計分析服務，規則同上 |
+| `GET /api/follow-up/cases`、`/api/follow-up/cases/{caseId}` | 轉呼叫放行後追蹤服務，規則同上 |
+| `POST /api/follow-up/cases/{caseId}/notes`、`…/review` | body 只取 comment、decision；actor 一律由登入身分（公開展示為固定身分）填入。受 CSRF、Origin 與公開展示頻率限制保護 |
 | `POST /api/commands/new` | `{}`；建立三片展示批次並同步 MES；未完成批次不可覆蓋 |
 | `POST /api/commands/start` | `{}`；異常未處理或 MES 未確認 ACTIVE 時拒絕 |
 | `POST /api/commands/pause` | `{}`；暫停位置步進，保持心跳 |

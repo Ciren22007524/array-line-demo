@@ -71,13 +71,31 @@ services:
     init: true
     read_only: true
 
+  follow-up:
+    build:
+      context: .
+      dockerfile: services/common/Dockerfile
+    command: ["python3", "services/follow-up/followup_server.py", "--host", "0.0.0.0", "--database", "/data/follow-up.sqlite",
+              "--defects-url", "http://defect-inspection:8086", "--analytics-url", "http://analytics:8087",
+              "--mes-url", "http://mes:8081"]
+    depends_on: [defect-inspection, analytics, mes]
+    environment:
+      QUALITY_SERVICE_TOKEN: *quality-token
+      MES_SERVICE_TOKEN: *mes-token
+    volumes:
+      - demo-follow-up-data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+
   monitor:
     build:
       context: .
       dockerfile: services/fdc/Dockerfile
     ports:
       - "127.0.0.1:8082:8082"
-    depends_on: [mes, eap, defect-inspection, analytics]
+    depends_on: [mes, eap, defect-inspection, analytics, follow-up]
     environment:
       DEMO_MODE: "1"
       # 容器內需綁 0.0.0.0 才能接受埠口轉發；主機端只發布到 127.0.0.1。
@@ -92,6 +110,7 @@ services:
       EQUIPMENT_CONTROL_URL: http://equipment:8084
       DEFECT_INSPECTION_URL: http://defect-inspection:8086
       ANALYTICS_URL: http://analytics:8087
+      FOLLOW_UP_URL: http://follow-up:8088
       QUALITY_SERVICE_TOKEN: *quality-token
     volumes:
       - demo-monitor-data:/data
@@ -104,3 +123,4 @@ volumes:
   demo-mes-data:
   demo-monitor-data:
   demo-defect-data:
+  demo-follow-up-data:
