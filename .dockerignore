@@ -20,6 +20,8 @@
 !services/common/requirements.txt
 !services/defect-inspection/
 !services/defect-inspection/*.py
+!services/analytics/
+!services/analytics/*.py
 !simulator/
 !simulator/*.py
 !simulator/layout.json

@@ -261,6 +261,19 @@ def create_app(monitor=None, config=None):
         def quality_layout():
             return quality_get('defects', '/layout')
 
+        @app.get('/api/analytics/summary')
+        def analytics_summary():
+            lot_id = request.args.get('lotId', '')
+            if lot_id and not QUALITY_ID.match(lot_id):
+                return jsonify(error='not_found'), 404
+            return quality_get('analytics', '/summary' + (f'?lotId={lot_id}' if lot_id else ''))
+
+        @app.get('/api/analytics/lots/<lot_id>')
+        def analytics_lot(lot_id):
+            if not QUALITY_ID.match(lot_id):
+                return jsonify(error='not_found'), 404
+            return quality_get('analytics', f'/lots/{lot_id}')
+
         @app.get('/api/quality/<kind>/<item_id>')
         def quality_item(kind, item_id):
             if kind not in ('wafers', 'lots') or not QUALITY_ID.match(item_id):

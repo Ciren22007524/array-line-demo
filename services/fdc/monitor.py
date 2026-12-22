@@ -537,7 +537,7 @@ def check_demo_bind(host, environ):
     raise ValueError('DEMO_MODE only binds to 127.0.0.1 (or 0.0.0.0 inside the demo container with DEMO_CONTAINER=1)')
 
 
-QUALITY_SERVICES = {'defects': 'DEFECT_INSPECTION_URL'}
+QUALITY_SERVICES = {'defects': 'DEFECT_INSPECTION_URL', 'analytics': 'ANALYTICS_URL'}
 
 
 def quality_clients(environ):

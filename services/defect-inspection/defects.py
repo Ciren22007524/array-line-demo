@@ -101,6 +101,7 @@ def summarize(record, detail=False):
     good = sum(p['judgement'] == 'OK' for p in panels)
     result = {key: record[key] for key in ('inspectionId', 'lotId', 'waferId', 'equipmentId', 'inspectedAt', 'receivedAt')}
     result.update(defectCount=len(record['defects']), byType=dict(Counter(d['type'] for d in record['defects'])),
+                  byPanel={p['id']: p['defects'] for p in panels},
                   goodPanels=good, ngPanels=len(panels) - good, panelYield=round(good / len(panels), 4))
     if detail:
         result.update(defects=record['defects'], panels=panels)
