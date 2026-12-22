@@ -82,7 +82,15 @@ def main():
     # EAP 模式：上一批出料、MES COMPLETED 後，機台要再一個週期才回到待機；在那之前開工會被拒絕。
     wait('equipment idle', lambda s: (s.get('equipment') or {}).get('processState') in (None, 'IDLE'))
     step('建立展示批次，MES 建立批次與片號')
-    call('/api/commands/new', {})
+    for attempt in range(30):
+        # compose 剛啟動時 EAP 可能還沒開始監聽（monitor 回 503）；稍候重試。
+        try:
+            call('/api/commands/new', {})
+            break
+        except AssertionError as error:
+            if 'HTTP 503' not in str(error) or attempt == 29:
+                raise
+            time.sleep(1)
     state = wait('MES lot ACTIVE', lambda s: s['mes']['actual'] == 'ACTIVE')
     lot = state['run']['lotId']
     if ARGS.scenario == 'particle':
@@ -145,6 +153,13 @@ def check_quality(state, lot):
     wafer = call(f'/api/quality/wafers/{summary["wafers"][0]["waferId"]}')
     assert len(wafer['panels']) == 6, wafer
     step(f'缺陷檢查：3 片已判定，缺陷 {summary["defectCount"]} 顆，面板良率 {summary["panelYield"]:.1%}')
+    if 'analytics' in state['quality']['services']:
+        overview = call('/api/analytics/summary')
+        assert any(p['lotId'] == lot for p in overview['cChart']['points']), 'lot missing from c chart'
+        assert overview['holds'] is not None, overview.get('mesError')
+        review = call(f'/api/analytics/lots/{lot}')
+        step(f'統計分析：累計 {overview["waferCount"]} 片，本批管制圖判讀 {review["status"]}，'
+             f'hold {overview["holds"]["heldLots"]}/{overview["holds"]["lots"]} 批')
     return summary
 
 if __name__ == '__main__':

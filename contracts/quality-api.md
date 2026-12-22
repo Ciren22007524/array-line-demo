@@ -1,6 +1,6 @@
 # 品質服務 API（demo v1）
 
-品質服務是 monitor 之後的內部服務，彼此與 monitor 之間以 JSON over HTTP 呼叫。所有資料都是展示用的模擬值。
+品質服務是 monitor 之後的內部服務（缺陷檢查、統計分析），彼此與 monitor 之間以 JSON over HTTP 呼叫。所有資料都是展示用的模擬值。
 
 - 除 `GET /health` 外都需要 `Authorization: Bearer <QUALITY_SERVICE_TOKEN>`（至少 32 字元，三個服務共用）。
 - POST 只接受 `application/json`，本文上限 256 KiB；未知欄位回 400。
@@ -39,8 +39,41 @@
 
 ```json
 {"inspectionId": "…", "lotId": "…", "waferId": "…", "equipmentId": "…", "inspectedAt": "…", "receivedAt": "…",
- "defectCount": 3, "byType": {"PARTICLE": 2, "OPEN": 1}, "goodPanels": 5, "ngPanels": 1, "panelYield": 0.8333}
+ "defectCount": 3, "byType": {"PARTICLE": 2, "OPEN": 1}, "byPanel": {"P1": 1, "P2": 0, …}, "goodPanels": 5, "ngPanels": 1, "panelYield": 0.8333}
 ```
 
 `GET /wafers/{waferId}` 另含 `defects`（每筆加上 `panel`，切割道為 null）與 `panels`
 （id、x、y、width、height、defects、judgement OK／NG、reasons）。
+
+## 統計分析（:8087）
+
+只讀取缺陷檢查服務與 MES，不保存資料；結果快取 5 秒。
+
+| 方法與路徑 | 說明 |
+| --- | --- |
+| `GET /health` | `{"service":"analytics","status":"up"}` |
+| `GET /summary` | query：lotId（選填，管制界限排除此批）；整體良率、Pareto、c 管制圖、面板位置分布、近期批次、hold 統計 |
+| `GET /lots/{lotId}` | 以其他批次為基準評估此批：status、limits、violations、panelYield |
+
+`GET /summary` 主要欄位：
+
+```json
+{
+  "waferCount": 12, "defectCount": 85, "panelYield": 0.875,
+  "pareto": {"total": 85, "rows": [{"type": "PARTICLE", "count": 79, "share": 0.9294, "cumulative": 0.9294}]},
+  "cChart": {
+    "points": [{"waferId": "…", "lotId": "…", "defectCount": 15, "inspectedAt": "…"}],
+    "limits": {"center": 5.111, "ucl": 11.893, "lcl": 0.0, "baseline": 9, "excludedLot": "…"},
+    "violations": [{"index": 3, "waferId": "…", "rule": "BEYOND_UCL"}]
+  },
+  "panelHeatmap": {"P1": 13, "P2": 2},
+  "lots": [{"lotId": "…", "waferCount": 3, "defectCount": 39, "panelYield": 0.8333, "lastInspectedAt": "…"}],
+  "holds": {"lots": 4, "heldLots": 2, "holdRate": 0.5, "holds": 2, "byCategory": {"MEASUREMENT": 1},
+            "averageHoldSeconds": 41.5, "averageCycleSeconds": 36.0, "completedLots": 4},
+  "mesError": null
+}
+```
+
+- limits 在基準少於 5 片時為 null，violations 為空。rule：BEYOND_UCL、BELOW_LCL、RUN_ABOVE_CENTER、RUN_BELOW_CENTER。
+- hold 原因分類：MEASUREMENT、DWELL、STALE、EQUIPMENT_ALARM、RECIPE、QUALITY、OTHER。
+- `GET /lots/{lotId}` 的 status：IN_CONTROL、OUT_OF_CONTROL、INSUFFICIENT_BASELINE（其他批次少於 5 片）、NO_DATA。

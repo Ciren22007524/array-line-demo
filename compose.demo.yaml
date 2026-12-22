@@ -58,13 +58,26 @@ services:
     tmpfs:
       - /tmp
 
+  analytics:
+    build:
+      context: .
+      dockerfile: services/common/Dockerfile
+    command: ["python3", "services/analytics/analytics_server.py", "--host", "0.0.0.0",
+              "--defects-url", "http://defect-inspection:8086", "--mes-url", "http://mes:8081"]
+    depends_on: [defect-inspection, mes]
+    environment:
+      QUALITY_SERVICE_TOKEN: *quality-token
+      MES_SERVICE_TOKEN: *mes-token
+    init: true
+    read_only: true
+
   monitor:
     build:
       context: .
       dockerfile: services/fdc/Dockerfile
     ports:
       - "127.0.0.1:8082:8082"
-    depends_on: [mes, eap, defect-inspection]
+    depends_on: [mes, eap, defect-inspection, analytics]
     environment:
       DEMO_MODE: "1"
       # 容器內需綁 0.0.0.0 才能接受埠口轉發；主機端只發布到 127.0.0.1。
@@ -78,6 +91,7 @@ services:
       EAP_SERVICE_TOKEN: *eap-token
       EQUIPMENT_CONTROL_URL: http://equipment:8084
       DEFECT_INSPECTION_URL: http://defect-inspection:8086
+      ANALYTICS_URL: http://analytics:8087
       QUALITY_SERVICE_TOKEN: *quality-token
     volumes:
       - demo-monitor-data:/data

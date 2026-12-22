@@ -4,6 +4,7 @@ let names = ['入料', '搬送', '製程入口', '製程出口', '檢查', '出�
 let state = null, busy = false, connected = false, messageTimer;
 let loginSession = null;
 let quality = {key: null, lot: null, wafer: null, selected: null, layout: null, loading: false};
+let analytics = {key: null, data: null, review: null, loading: false};
 const DEFECT_TYPES = ['PARTICLE', 'MURA', 'OPEN', 'SHORT'];
 // 同源部署時為空字串；前後分離（Cloudflare Pages）時由 config.js 指定後端 API 網址。
 const API = String(window.ARRAY_API_BASE || '').replace(/\/$/, '');
@@ -116,6 +117,7 @@ function render() {
     for (const [id,key] of [['lower','lower'],['upper','upper'],['dwell','dwellSeconds'],['stale','staleSeconds']]) $(id).value = settings[key];
   }
   renderQualityState();
+  renderAnalyticsState();
   $('event-rows').innerHTML = state.events.length ? state.events.map(e => `<tr><td class="mono">${time(e.at)}</td><td><span class="event-kind ${e.kind==='ALARM'?'alarm':''}">${esc(e.kind)}</span></td><td class="mono">${esc(e.waferId || e.lotId || '—')}</td><td>${esc(eventDetail(e))}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">等待第一筆 sensor 事件。</td></tr>';
   updateControls();
 }
@@ -193,6 +195,85 @@ function drawQuality() {
   $('quality-rows').innerHTML = lot?.wafers.length ? lot.wafers.map(w => `<tr class="${w.waferId === quality.selected ? 'selected' : ''}"><td class="mono">${esc(w.waferId)}</td><td>${w.defectCount}</td><td>${w.ngPanels ? `<span class="badge warn">${w.ngPanels}</span>` : '0'}</td><td>${(w.panelYield * 100).toFixed(1)}%</td></tr>`).join('') : '<tr><td colspan="4" class="empty">片子通過 S05 檢查站後顯示。</td></tr>';
   const total = Math.max(1, ...DEFECT_TYPES.map(t => lot?.byType[t] || 0));
   $('type-bars').innerHTML = lot ? DEFECT_TYPES.map(t => `<div class="type-bar"><span>${t}</span><i><b class="type-${t.toLowerCase()}" style="width:${100 * (lot.byType[t] || 0) / total}%"></b></i><em>${lot.byType[t] || 0}</em></div>`).join('') : '';
+}
+
+const HOLD_NAMES = {MEASUREMENT:'量測超限', DWELL:'占用逾時', STALE:'心跳逾時', EQUIPMENT_ALARM:'機台警報', RECIPE:'配方不符', QUALITY:'品質複判', OTHER:'其他'};
+const RULE_NAMES = {BEYOND_UCL:'超出 UCL', BELOW_LCL:'低於 LCL', RUN_ABOVE_CENTER:'連續 8 點高於中心線', RUN_BELOW_CENTER:'連續 8 點低於中心線'};
+const duration = seconds => seconds == null ? '—' : seconds < 90 ? `${Math.round(seconds)} 秒` : `${(seconds / 60).toFixed(1)} 分`;
+const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
+
+// 統計分析：檢查結果或 MES 狀態改變時才重新取資料（服務端另有 5 秒快取）。
+function renderAnalyticsState() {
+  const enabled = !!state?.quality?.services.includes('analytics');
+  $('analytics').hidden = !enabled;
+  document.querySelector('.analytics-nav').hidden = !enabled;
+  if (!enabled) return;
+  const run = state.run;
+  const key = `${quality.key}:${state.mes.actual}:${run?.lotId || ''}`;
+  if (key !== analytics.key && !analytics.loading) {
+    analytics.key = key;
+    loadAnalytics(run);
+  }
+}
+
+async function loadAnalytics(run) {
+  analytics.loading = true;
+  try {
+    analytics.data = await request('/api/analytics/summary' + (run ? '?lotId=' + encodeURIComponent(run.lotId) : ''));
+    analytics.review = run ? await request('/api/analytics/lots/' + encodeURIComponent(run.lotId)) : null;
+  } catch(error) {
+    analytics.key = null;
+    $('analytics-status').textContent = '統計服務暫時無法連線';
+    $('analytics-status').className = 'badge warn';
+    analytics.loading = false;
+    return;
+  }
+  analytics.loading = false;
+  drawAnalytics();
+}
+
+function drawAnalytics() {
+  const data = analytics.data, review = analytics.review;
+  if (!data) return;
+  const status = review?.status;
+  $('analytics-status').textContent = !review || status === 'NO_DATA' ? `${data.waferCount} 片已檢查` : status === 'OUT_OF_CONTROL' ? `本批 ${review.violations.length} 片超出管制界限` : status === 'IN_CONTROL' ? '本批在管制界限內' : '基準資料不足（至少 5 片）';
+  $('analytics-status').className = 'badge ' + (status === 'OUT_OF_CONTROL' ? 'warn' : status === 'IN_CONTROL' ? 'good' : 'neutral');
+  $('an-yield').textContent = percent(data.panelYield);
+  $('an-wafers').textContent = `${data.waferCount} 片 · ${data.defectCount} 顆缺陷`;
+  const holds = data.holds;
+  $('an-hold-rate').textContent = holds ? percent(holds.holdRate) : '—';
+  $('an-holds').textContent = holds ? `${holds.heldLots} / ${holds.lots} 批曾 hold` : (data.mesError ? 'MES 暫時無法連線' : '—');
+  $('an-hold-time').textContent = holds ? duration(holds.averageHoldSeconds) : '—';
+  $('an-cycle').textContent = holds ? duration(holds.averageCycleSeconds) : '—';
+  $('an-completed').textContent = holds ? `${holds.completedLots} 批完工` : '—';
+  // c 管制圖
+  const chart = data.cChart, points = chart.points, limits = chart.limits;
+  const W = 600, H = 220, pad = {l: 34, r: 12, t: 14, b: 26};
+  const top = Math.max(4, limits?.ucl || 0, ...points.map(p => p.defectCount)) * 1.1;
+  const x = i => pad.l + (points.length < 2 ? (W - pad.l - pad.r) / 2 : i * (W - pad.l - pad.r) / (points.length - 1));
+  const y = v => H - pad.b - v / top * (H - pad.t - pad.b);
+  const flagged = new Set(chart.violations.map(v => v.index));
+  const current = review?.lotId;
+  const line = (value, cls, label) => `<line class="${cls}" x1="${pad.l}" x2="${W - pad.r}" y1="${y(value)}" y2="${y(value)}"/><text class="limit-label" x="${W - pad.r}" y="${y(value) - 4}">${label} ${value}</text>`;
+  const ticks = [0, Math.round(top / 2), Math.floor(top)].map(v => `<text class="axis" x="${pad.l - 6}" y="${y(v) + 4}">${v}</text>`).join('');
+  $('c-chart').innerHTML = `<line class="axis-line" x1="${pad.l}" x2="${pad.l}" y1="${pad.t}" y2="${H - pad.b}"/><line class="axis-line" x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}"/>${ticks}`
+    + (limits ? line(limits.ucl, 'ucl', 'UCL') + line(limits.center, 'cl', 'CL') + (limits.lcl > 0 ? line(limits.lcl, 'ucl', 'LCL') : '') : '')
+    + (points.length ? `<polyline class="series" points="${points.map((p, i) => `${x(i)},${y(p.defectCount)}`).join(' ')}"/>` : `<text class="axis empty-chart" x="${W / 2}" y="${H / 2}">片子完成檢查後顯示</text>`)
+    + points.map((p, i) => `<circle class="${flagged.has(i) ? 'flag' : ''} ${p.lotId === current ? 'current' : ''}" cx="${x(i)}" cy="${y(p.defectCount)}" r="${flagged.has(i) ? 5 : 3.5}"><title>${esc(p.waferId)} · ${p.defectCount} 顆</title></circle>`).join('')
+    + `<text class="axis caption" x="${pad.l}" y="${H - 6}">最近 ${points.length} 片（舊 → 新）${limits?.excludedLot ? ' · 界限以本批以外的資料計算' : ''}</text>`;
+  $('an-limits').textContent = limits ? `CL ${limits.center} · UCL ${limits.ucl}` : '資料不足（至少 5 片）';
+  const rules = {};
+  chart.violations.forEach(v => { rules[v.rule] = (rules[v.rule] || 0) + 1; });
+  $('an-violations').textContent = Object.keys(rules).length ? '判讀：' + Object.entries(rules).map(([k, v]) => `${RULE_NAMES[k] || k} ${v} 點`).join('、') : (limits ? '判讀：沒有違反規則的點' : '—');
+  // Pareto
+  const rows = data.pareto.rows;
+  $('an-pareto').innerHTML = rows.length ? rows.map(r => `<div class="pareto-row"><span>${esc(r.type)}</span><i><b class="type-${r.type.toLowerCase()}" style="width:${100 * r.share}%"></b></i><em>${r.count}</em><small>${percent(r.cumulative)}</small></div>`).join('') : '<p class="muted">尚無缺陷</p>';
+  // 面板位置
+  const heat = data.panelHeatmap, peak = Math.max(1, ...Object.values(heat));
+  $('an-heatmap').innerHTML = ['P5','P6','P3','P4','P1','P2'].map(id => { const v = heat[id] || 0; return `<div style="--heat:${(v / peak).toFixed(2)}"><span>${id}</span><strong>${v}</strong></div>`; }).join('');
+  $('an-lots').innerHTML = data.lots.length ? data.lots.slice(-6).reverse().map(l => `<tr class="${l.lotId === current ? 'selected' : ''}"><td class="mono">${esc(l.lotId)}</td><td>${l.waferCount}</td><td>${l.defectCount}</td><td>${percent(l.panelYield)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">尚無資料</td></tr>';
+  const categories = Object.entries(holds?.byCategory || {});
+  $('an-categories').innerHTML = categories.length ? categories.map(([k, v]) => `<span class="category">${esc(HOLD_NAMES[k] || k)} <b>${v}</b></span>`).join('') : `<p class="muted">${holds ? '尚無 hold' : '—'}</p>`;
 }
 
 async function poll() {

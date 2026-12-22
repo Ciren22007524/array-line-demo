@@ -12,6 +12,7 @@
     <a class="nav active" href="#monitor"><span>◈</span>流片監控<span class="nav-index">01</span></a>
     <a class="nav" href="#fdc"><span>⌁</span>FDC 量測</a>
     <a class="nav quality-nav" href="#quality" hidden><span>▣</span>缺陷檢查</a>
+    <a class="nav analytics-nav" href="#analytics" hidden><span>◔</span>統計分析</a>
     <a class="nav" href="#events"><span>≡</span>事件履歷</a>
     <div class="side-bottom"><span class="tiny-led"></span> LOCAL DEMONSTRATION<p>單機展示環境<br>所有片號與量測均為模擬資料</p></div>
   </aside>
@@ -59,6 +60,21 @@
             <table><thead><tr><th>片號</th><th>缺陷</th><th>NG 面板</th><th>良率</th></tr></thead><tbody id="quality-rows"><tr><td colspan="4" class="empty">片子通過 S05 檢查站後顯示。</td></tr></tbody></table>
             <div class="type-bars" id="type-bars"></div>
           </div>
+        </div>
+      </section>
+
+      <section class="panel analytics-panel" id="analytics" hidden>
+        <div class="panel-head"><div><h2>統計分析 <span class="subtle">SPC</span></h2><p>結合缺陷檢查與 MES 履歷：c 管制圖（每片缺陷數）、缺陷 Pareto 與 hold 統計</p></div><span class="badge neutral" id="analytics-status">等待資料</span></div>
+        <div class="analytics-stats">
+          <div><span>累計面板良率</span><strong id="an-yield">—</strong><em id="an-wafers">—</em></div>
+          <div><span>Hold 比例</span><strong id="an-hold-rate">—</strong><em id="an-holds">—</em></div>
+          <div><span>平均 hold 時間</span><strong id="an-hold-time">—</strong><em>HOLD → RELEASE</em></div>
+          <div><span>平均完工時間</span><strong id="an-cycle">—</strong><em id="an-completed">—</em></div>
+        </div>
+        <div class="analytics-grid">
+          <div class="chart-block"><h3>c 管制圖 <span id="an-limits" class="subtle"></span></h3><svg id="c-chart" viewBox="0 0 600 220" role="img" aria-label="每片缺陷數管制圖"></svg><p id="an-violations" class="muted">—</p></div>
+          <div class="chart-block"><h3>缺陷 Pareto</h3><div id="an-pareto" class="pareto"></div><h3>面板位置累計缺陷</h3><div id="an-heatmap" class="heatmap"></div></div>
+          <div class="chart-block lots-block"><h3>近期批次</h3><table><thead><tr><th>批次</th><th>片</th><th>缺陷</th><th>良率</th></tr></thead><tbody id="an-lots"><tr><td colspan="4" class="empty">尚無資料</td></tr></tbody></table><h3>Hold 原因</h3><div id="an-categories" class="categories"></div></div>
         </div>
       </section>
 

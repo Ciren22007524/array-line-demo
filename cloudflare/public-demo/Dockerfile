@@ -1,4 +1,4 @@
-# 公開展示後端：同一個容器內執行 Java MES（127.0.0.1:8081）、缺陷檢查（127.0.0.1:8086）與 Python monitor（:8080）。
+# 公開展示後端：同一個容器內執行 Java MES（127.0.0.1:8081）、缺陷檢查（127.0.0.1:8086）、統計分析（127.0.0.1:8087）與 Python monitor（:8080）。
 # 建置內容為 repo 根目錄（wrangler.jsonc 的 image_build_context）。
 FROM python:3.13-slim AS deps
 COPY scripts/fetch_deps.py /src/scripts/fetch_deps.py
@@ -34,6 +34,7 @@ COPY --from=mes /native/libsqlitejdbc.so /app/mes/native/libsqlitejdbc.so
 COPY services/fdc/*.py /app/services/fdc/
 COPY services/common/*.py /app/services/common/
 COPY services/defect-inspection/*.py /app/services/defect-inspection/
+COPY services/analytics/*.py /app/services/analytics/
 COPY simulator/*.py simulator/layout.json /app/simulator/
 COPY apps/equipment-monitor/ /app/apps/equipment-monitor/
 COPY apps/sso-test/ /app/apps/sso-test/
