@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'simulator'))
 from equipment import SENSORS, advance, new_run
 from inspection import inspect
+from equipment_state import classify, summarize
 from rules import DEFAULT_LIMITS, limits, measurement, timed_out
 
 
@@ -65,7 +66,7 @@ class Monitor:
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=FULL')
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (0, 1, 2):
+        if version not in (0, 1, 2, 3):
             self.db.close()
             raise ValueError('Unsupported monitor schema version')
         self.db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)')
@@ -73,7 +74,10 @@ class Monitor:
         # 轉送給品質服務的訊息先與狀態同一交易寫入，再由 pulse 送出（store-and-forward）。
         self.db.execute('CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, target TEXT NOT NULL, '
                         'path TEXT NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)')
-        self.db.execute('PRAGMA user_version=2')
+        # 設備狀態轉換（equipment_state.py）；只在狀態改變時新增一筆。
+        self.db.execute('CREATE TABLE IF NOT EXISTS equipment_states (id INTEGER PRIMARY KEY, state TEXT NOT NULL, '
+                        'reason TEXT NOT NULL, started_at REAL NOT NULL)')
+        self.db.execute('PRAGMA user_version=3')
         row = self.db.execute('SELECT value FROM state WHERE id=1').fetchone()
         self.state = json.loads(row[0]) if row else {
             'settings': dict(DEFAULT_LIMITS), 'run': None, 'alarms': [],
@@ -83,7 +87,11 @@ class Monitor:
         if self.state['run']:
             self.state['run']['running'] = False
         self.pending = []
+        self.state_pending = []
         self.last_command_at = self.clock()
+        if self.db.execute('SELECT 1 FROM equipment_states LIMIT 1').fetchone() is None:
+            self.state.pop('equipmentState', None)  # 新表（含舊版資料庫升級）從目前狀態開始記錄
+        self.track_state()
         self.save()
 
     def reset_demo(self, reason):
@@ -111,8 +119,28 @@ class Monitor:
                             (json.dumps(self.state, ensure_ascii=False),))
             self.db.executemany('INSERT INTO events(at,kind,detail) VALUES(?,?,?)', self.pending)
             self.db.executemany('INSERT INTO outbox(target,path,body) VALUES(?,?,?)', self.outbox_pending)
+            self.db.executemany('INSERT INTO equipment_states(state,reason,started_at) VALUES(?,?,?)', self.state_pending)
         self.pending.clear()
         self.outbox_pending.clear()
+        self.state_pending.clear()
+
+    def track_state(self):
+        """狀態或原因改變時記錄轉換；與其他狀態在同一個交易寫入。"""
+        current, reason = classify(self.state)
+        previous = self.state.get('equipmentState')
+        if previous and (previous['state'], previous['reason']) == (current, reason):
+            return
+        self.state['equipmentState'] = {'state': current, 'reason': reason, 'since': self.clock()}
+        self.state_pending.append((current, reason, self.clock()))
+        if previous is None or previous['state'] != current:
+            self.event('EQUIPMENT_STATE', state=current, reason=reason, previous=previous and previous['state'])
+
+    def equipment_states(self, window=3600):
+        now = self.clock()
+        first = self.db.execute('SELECT MAX(id) FROM equipment_states WHERE started_at<=?', (now - window,)).fetchone()[0] or 0
+        rows = self.db.execute('SELECT state,reason,started_at FROM equipment_states WHERE id>=? ORDER BY id',
+                               (first,)).fetchall()
+        return summarize(rows, now, window)
 
     def send_later(self, target, path, body):
         if target in self.quality:
@@ -372,9 +400,11 @@ class Monitor:
                     self.event('EAP_AUTO_PAUSE', status=status, hcack=reply.get('hcack'), reason=reply.get('reason'))
                 except ValueError as error:
                     self.event('EAP_AUTO_PAUSE', status=None, reason=str(error))
+            self.track_state()
             self.save()  # persist hold intent before any MES network operation
             self.synchronize()
             self.flush_outbox()
+            self.track_state()
             self.save()
 
     def command(self, name, payload, actor=None):
@@ -383,6 +413,7 @@ class Monitor:
             pending = list(self.pending)
             try:
                 self._command(name, payload)
+                self.track_state()
                 self.last_command_at = self.clock()
                 if actor:
                     self.event('OPERATOR_COMMAND', command=name, actor=actor,
@@ -535,6 +566,7 @@ class Monitor:
             result['mode'] = 'SIMULATION' if self.source is None else 'EAP'
             result['layout'] = deepcopy(SENSORS)
             result['quality'] = {'services': sorted(self.quality), 'outbox': self.outbox_size()}
+            result['equipmentStates'] = self.equipment_states()
             result['events'] = [dict(json.loads(row[3]), id=row[0], at=row[1], kind=row[2])
                                 for row in self.db.execute('SELECT id,at,kind,detail FROM events ORDER BY id DESC LIMIT 80')]
             return result

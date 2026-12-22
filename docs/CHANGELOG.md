@@ -354,6 +354,23 @@
 - `tests/eap_mode.py`：RECIPE 事件記錄、配方路由覆寫 actor、CSRF 與路徑檢查。
 - compose：recipe 情境完整通過；EAP 容器重啟後版本仍在；Chromium 1440px／390px 截圖確認。
 
+## 設備狀態與稼動指標
+
+**新增**
+- monitor 依 SEMI E10 精神判斷設備狀態：非計畫停機（通訊中斷、機台警報、卡片）、工程（待複判／MES hold）、生產、待機；
+  狀態或原因改變時寫入 SQLite `equipment_states` 表並記 `EQUIPMENT_STATE` 事件。
+- `/api/state` 新增 `equipmentState` 與 `equipmentStates`：最近 60 分鐘各狀態時間、可用率、生產時間比例、停機次數、MTBF、MTTR 與時間軸片段。
+- 畫面新增「設備狀態」區塊：目前狀態與持續時間、四張指標卡、60 分鐘時間軸；事件履歷顯示狀態轉換與 RMS 事件。
+- monitor 資料庫 schema 升到 3，v2 資料庫開啟時自動建立新表並從目前狀態開始記錄。
+
+**設計考量**
+- 「設備停機」與「等工程師複判」分開計算：FDC hold 時設備本身正常，不應拉低可用率；斷線、機台警報才算非計畫停機。
+- 停機次數只算視窗內開始的停機，避免視窗邊界讓 MTBF 忽大忽小；只在狀態改變時寫入，資料量與時間長短無關。
+
+**驗證**
+- `tests/equipment_states.py`（6 項）：分類優先順序、視窗裁切與 MTBF／MTTR、視窗前開始的停機不計次、monitor 轉換紀錄、v2 升級。
+- compose 四個情境：measurement 可用率 100%（只有待複判）、disconnect 出現非計畫停機並算出 MTTR；Chromium 截圖確認。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。
