@@ -75,7 +75,7 @@ monitor 有兩種資料來源：預設 `EQUIPMENT_SOURCE=simulator` 使用內建
 也會自動開案，由工程師決定確認放行、再次 hold，或在批次已完工時標示建議隔離。
 
 改用 C# 模擬機台＋EAP（`EQUIPMENT_SOURCE=eap`）時，同一個畫面另有兩個情境：機台斷線 → stale hold → EAP 自動重連 → release；
-配方遭竄改 → 開工被 RMS 擋下 → hold → release。`python3 tests/demo_scenario.py --scenario measurement|disconnect|recipe|particle` 可自動跑完。
+配方遭竄改 → 開工被 RMS 擋下 → hold → 上傳被改的配方存證、S7F3 下載 golden → release。`python3 tests/demo_scenario.py --scenario measurement|disconnect|recipe|particle` 可自動跑完。
 
 ## 快速開始
 
@@ -134,7 +134,7 @@ sequenceDiagram
   M-->>E: S2F34 / S2F36 / S2F38 ACK=0
   F->>S: 建立批次
   F->>E: POST /commands/start
-  E->>M: S7F19 配方清單 / S7F5 下載配方
+  E->>M: S7F19 配方清單 / S7F5 取得配方內容
   M-->>E: S7F20 / S7F6
   Note over E: SHA-256 與 golden 比對（RMS）
   E->>M: S2F41 START
@@ -160,7 +160,8 @@ sequenceDiagram
 - **去重與序號**：事件帶 `eventId` 與 `epoch`＋`seq`；monitor 丟棄重複事件、忽略倒退序號，epoch 改變即知 EAP 重新啟動。
 - **事件與指令分流**：事件走 MQTT（一對多、QoS 1、retained 狀態與 Last Will）；指令走 HTTP（需要同步取得 HCACK 才能回覆操作人員）。
 - **FDC 不放在 EAP**：EAP 只負責通訊與翻譯；量測是否超限、要不要 hold 由 monitor 決定，換機台協定不影響 FDC，調整 FDC 規則也不必動 EAP。
-- **開工前 RMS**：S7F19 確認配方存在、S7F5 下載內容比對 golden SHA-256，不通過就不送 START。
+- **開工前 RMS**：S7F19 確認配方存在、S7F5 取得內容比對 golden SHA-256，不通過就不送 START；
+  配方有版本（草稿、golden、已取代），可把機台配方上傳為草稿、核准為新 golden，或以 S7F3 把 golden 下載回機台。
 - **斷線期間的事件**：機台依 GEM spooling 暫存事件，EAP 重連後以 S1F3 查暫存筆數、S6F23 要求補送，批次狀態不因斷線而錯亂。
 
 細節見 [EAP 與模擬機台](services/eap/README.md) 與 [EAP 事件契約](contracts/eap-events.md)。

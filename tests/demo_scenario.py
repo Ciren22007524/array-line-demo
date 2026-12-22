@@ -126,6 +126,8 @@ def main():
     if ARGS.scenario == 'disconnect':
         wait('EAP reconnected', lambda s: s['run']['connected'], timeout=120)
         step('機台恢復，EAP 自動重連並補送斷線期間的事件')
+    if ARGS.scenario == 'recipe':
+        recover_recipe()
     call('/api/commands/fault', {'type': 'clear'})
     call('/api/commands/release', {'reason': f'展示複判：{alarm_code} 為注入的模擬故障'})
     wait('MES ACTIVE after release', lambda s: s['mes']['actual'] == 'ACTIVE' and not s['mes'].get('releaseRequested'))
@@ -163,6 +165,19 @@ def check_quality(state, lot):
         if 'followup' in state['quality']['services']:
             check_follow_up(state, lot, review['status'])
     return summary
+
+
+def recover_recipe():
+    """RMS：上傳被改的機台配方存成草稿（留證據、不核准），以 S7F3 下載 golden 後確認一致。"""
+    bad = [r for r in call('/api/recipes')['recipes'] if r['matchesGolden'] is False]
+    assert len(bad) == 1, bad
+    ppid = bad[0]['ppid']
+    uploaded = call(f'/api/recipes/{ppid}/upload', {})
+    assert uploaded['version']['status'] == 'DRAFT', uploaded
+    golden = call(f'/api/recipes/{ppid}/download', {})['version']
+    recipe = next(r for r in call('/api/recipes')['recipes'] if r['ppid'] == ppid)
+    assert recipe['matchesGolden'] and recipe['equipmentVersion'] == golden['version'], recipe
+    step(f'RMS：機台配方上傳為草稿 v{uploaded["version"]["version"]}，S7F3 下載 golden v{golden["version"]} 後機台配方一致')
 
 
 def find_case(lot, trigger, timeout=60):

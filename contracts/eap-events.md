@@ -62,6 +62,7 @@ EAP 把機台的 SECS 事件（S6F11）與警報（S5F1）轉成 JSON，發布�
 | `CONNECTION` | EAP 完成交握／連線中斷 | connected，上線時另帶 lotId、ppid、processState |
 | `INSPECTION` | S6F11 CEID 500（片子到 S05 檢查站） | lotId、waferId、defects |
 | `RMS_CHECK` | START 前的配方檢查（S7F19＋S7F5） | lotId、ppid、ok、reason |
+| `RECIPE` | RMS 配方管理動作 | ppid、action（UPLOADED、APPROVED、DOWNLOADED）、recipeVersion、sha256、actor、reason |
 
 量測**超限**不是機台警報：機台只回報量測值，由 monitor 的 FDC 規則判定 `MEASUREMENT_LIMIT`。
 

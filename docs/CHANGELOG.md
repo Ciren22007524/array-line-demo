@@ -333,6 +333,27 @@
   真實 HSMS 斷線後補送 36 筆 sensor 事件且全部排在連線恢復之後、補送後計數歸零。
 - compose 的 disconnect 情境：斷線期間的事件在重連後補送，批次完成、MES 狀態一致。
 
+## RMS 配方版本管理
+
+**新增**
+- EAP 配方主檔（`RecipeStore`）：每個 PPID 保存版本（DRAFT、APPROVED、SUPERSEDED），核准的版本為 golden；
+  設定 `EAP_RECIPE_STORE` 時以 JSON 保存，compose 掛 volume。
+- EAP HTTP：`GET /recipes`（主檔與機台現況）、上傳（S7F5 → 草稿，內容相同不重複建立）、核准、下載（S7F3）。
+- 模擬機台支援 S7F3：只接受覆寫既有 PPID；正在加工的配方回 ACKC7=1、長度不合 2、PPID 不存在 4、格式錯誤 S9F7。
+- 新事件 `RECIPE`（action、版本、sha256、actor），monitor 記錄為 `EAP_RECIPE`；monitor 轉呼叫配方 API，actor 取登入身分。
+- 畫面新增「配方管理」區塊（EAP 模式）：golden 版本、機台雜湊是否一致、版本清單與上傳／核准／下載操作。
+- recipe 情境改為真實復原流程：RMS 擋下 → 上傳被改的配方存成草稿 → S7F3 下載 golden → 確認一致 → release。
+
+**設計考量**
+- 被改的配方不直接丟棄，上傳成草稿留作證據；只有核准才會改變 golden。
+- 配方交易與 START 共用序列鎖，不會在開工檢查中途被覆寫；正在加工的配方機台拒絕覆寫。
+
+**驗證**
+- `dotnet test` 52 項：S7F3 各種 ACKC7 與 S9F7、主檔去重／核准／持久化、真實 HSMS 下的上傳→下載→開工、
+  加工中下載被拒、核准後新 golden 生效、HTTP 錯誤碼。
+- `tests/eap_mode.py`：RECIPE 事件記錄、配方路由覆寫 actor、CSRF 與路徑檢查。
+- compose：recipe 情境完整通過；EAP 容器重啟後版本仍在；Chromium 1440px／390px 截圖確認。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。

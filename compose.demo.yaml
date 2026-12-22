@@ -42,6 +42,9 @@ services:
     depends_on: [equipment, mosquitto]
     environment:
       EAP_SERVICE_TOKEN: *eap-token
+      EAP_RECIPE_STORE: /data/recipes.json
+    volumes:
+      - demo-recipe-data:/data
     init: true
 
   defect-inspection:
@@ -124,3 +127,4 @@ volumes:
   demo-monitor-data:
   demo-defect-data:
   demo-follow-up-data:
+  demo-recipe-data:

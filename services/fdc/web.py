@@ -303,6 +303,30 @@ def create_app(monitor=None, config=None):
                 return jsonify(error='quality_unavailable', message=str(error)), 503
             return jsonify(reply), status
 
+        def eap_recipes(method, path, body=None):
+            if monitor.eap is None:
+                return jsonify(error='recipes_unavailable', message='配方管理只在 EAP 模式提供'), 404
+            try:
+                status, reply = monitor.eap.call(method, path, body)
+            except ValueError as error:
+                return jsonify(error='eap_unavailable', message=str(error)), 503
+            return jsonify(reply), status
+
+        @app.get('/api/recipes')
+        def recipes():
+            return eap_recipes('GET', '/recipes')
+
+        @app.post('/api/recipes/<ppid>/<action>')
+        @app.post('/api/recipes/<ppid>/versions/<int:version>/<action>')
+        def recipe_action(ppid, action, version=None):
+            """RMS 操作；actor 一律取自登入身分（或公開展示的固定身分），不採用前端送來的值。"""
+            allowed = ('approve',) if version is not None else ('upload', 'download')
+            if action not in allowed or not QUALITY_ID.match(ppid) or (version is not None and not 0 < version < 100000):
+                return jsonify(error='not_found'), 404
+            actor = (g.user if public else session['user'])['sub']
+            path = f'/recipes/{ppid}/versions/{version}/approve' if version is not None else f'/recipes/{ppid}/{action}'
+            return eap_recipes('POST', path, {'actor': actor})
+
         @app.get('/api/quality/<kind>/<item_id>')
         def quality_item(kind, item_id):
             if kind not in ('wafers', 'lots') or not QUALITY_ID.match(item_id):

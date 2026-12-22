@@ -53,7 +53,7 @@ public sealed record HandlerResult(SecsMessage? Reply, SecsMessage? S9, string O
 
 /// <summary>
 /// 機台端的訊息處理，與 socket 分離以便單元測試。
-/// 支援 S1F1／F3／F13／F17、S2F33／F35／F37、S5F3／F5、S6F23；未建立通訊前除 S1F13 外一律回 SxF0；
+/// 支援 S1F1／F3／F13／F17、S2F33／F35／F37、S5F3／F5、S6F23、S7F3／F5／F19；未建立通訊前除 S1F13 外一律回 SxF0；
 /// 不認得的 stream 送 S9F3、不認得的 function 送 S9F5。
 /// </summary>
 public sealed class EquipmentHandler(EquipmentState state)
@@ -64,7 +64,7 @@ public sealed class EquipmentHandler(EquipmentState state)
         [2] = [33, 35, 37, 41],
         [5] = [3, 5],
         [6] = [23],
-        [7] = [5, 19],
+        [7] = [3, 5, 19],
     };
 
     /// <summary>機台認得的變數：狀態變數與事件資料變數。</summary>
@@ -100,6 +100,7 @@ public sealed class EquipmentHandler(EquipmentState state)
             (5, 3) => EnableAlarms(primary),
             (5, 5) => ListAlarms(primary),
             (6, 23) => RequestSpooledData(primary, systemBytes, deviceId),
+            (7, 3) => ReceiveProcessProgram(primary, systemBytes, deviceId),
             (7, 19) => new(new SecsMessage(7, 20, false)
             {
                 Name = "CurrentEPPDData", SecsItem = L(State.Recipes.Keys.Order().Select(ppid => A(ppid))),
@@ -283,6 +284,25 @@ public sealed class EquipmentHandler(EquipmentState state)
     }
 
     /// <summary>S7F5 <A PPID> → S7F6 <L <A PPID> <A PPBODY>>；配方不存在時回零長度清單。</summary>
+    /// <summary>
+    /// S7F3 &lt;L PPID PPBODY&gt;：覆寫機台上既有的配方。ACKC7：0 接受、1 該配方正在加工（不允許覆寫）、
+    /// 2 內容長度不合（1–4096 字元）、4 PPID 不存在（機台不接受新增配方）。格式錯誤送 S9F7。
+    /// </summary>
+    private HandlerResult ReceiveProcessProgram(SecsMessage message, int systemBytes, ushort deviceId)
+    {
+        if (message.SecsItem is not { Format: SecsFormat.List, Count: 2 } body
+            || body[0].Format != SecsFormat.ASCII || body[1].Format != SecsFormat.ASCII)
+            return new(null, S9(7, message, systemBytes, deviceId), "S9F7 illegal process program");
+        var (ppid, program) = (body[0].GetString(), body[1].GetString());
+        byte ackc7 = !State.Recipes.ContainsKey(ppid) ? AckC7.PpidNotFound
+            : program.Length is 0 or > 4096 ? AckC7.LengthError
+            : State.CurrentPpid == ppid && State.ProcessState is ProcessState.Executing or ProcessState.Paused ? AckC7.PermissionNotGranted
+            : global::Eap.Contracts.Ack.Accepted;
+        if (ackc7 == global::Eap.Contracts.Ack.Accepted)
+            State.Recipes[ppid] = program;
+        return Ack(7, 4, "ProcessProgramAcknowledge", ackc7, $"S7F4 ACKC7={ackc7} {ppid}");
+    }
+
     private HandlerResult ProcessProgram(SecsMessage message)
     {
         var ppid = message.SecsItem is { Format: SecsFormat.ASCII } item ? item.GetString() : "";
