@@ -252,6 +252,32 @@
 - 兩個 Dockerfile 的 `dotnet publish` 與容器啟動參數在本機以相同指令執行確認；GIF 由 Playwright 操作實際整套服務錄製。
 - CI 設定兩個步驟實際建置映像並跑 compose 端到端（EAP 模式三個情境、模擬器模式一個情境）。
 
+## 缺陷檢查
+
+**新增**
+- 檢查站（S05）的片級缺陷：機台以 S6F11 CEID 500 回報，報告帶 DefectCount（U2）與巢狀清單 DefectList
+  （`<L <L[4] <U2 x> <U2 y> <A type> <U2 size>>…>`），EAP 轉成 `INSPECTION` 事件。
+- `simulator/inspection.py` 與 C# `Inspection.cs` 以相同演算法（FNV-1a 種子＋xorshift32）產生展示缺陷，
+  `scripts/export_equipment_trace.py` 產生 fixture 做雙語言對照；新增故障 `particle`（檢查站集中微粒）。
+- 缺陷檢查服務（`services/defect-inspection`，:8086，Flask＋SQLite）：面板 OK／NG 判定、片級缺陷圖、批次分布與面板良率。
+- monitor：兩種資料來源都把檢查結果寫入 outbox，週期性轉送；畫面新增缺陷分布圖、面板良率與缺陷種類分布。
+- `services/common`：品質服務共用的內部 token 驗證、錯誤格式與服務間呼叫；共用 Docker 映像。
+- `compose.demo.yaml` 與公開展示容器加入缺陷檢查服務；公開展示的內部 token 每次啟動隨機產生。
+
+**設計考量**
+- 機台只回報座標、種類與尺寸，面板判定在缺陷檢查服務；調整判定規則不必改機台或 EAP。
+- 檢查結果和產線狀態在同一個 SQLite 交易寫入 outbox（store-and-forward），服務離線或 monitor 重啟都不遺失；
+  `inspectionId` 為冪等鍵，重送不重複；4xx 代表內容被拒絕，記錄後丟棄以免卡住佇列。
+- 缺陷不會觸發 hold：即時異常（FDC）與放行後的品質分析分開處理。
+- 畫面經 monitor 的同源 `GET /api/quality/...` 讀取，品質服務不對外公開、沿用既有的登入與限流。
+
+**驗證**
+- `dotnet test`（45 項）：新增檢查結果雙語言對照、微粒群集範圍、CEID 500 轉換與 DefectCount 不符時拒絕。
+- `tests/defect_inspection.py`（13 項）：面板判定、輸入驗證、冪等與衝突、最新結果、批次彙總、
+  兩種資料來源的轉送、服務離線與重啟後補送、拒收不阻塞、畫面轉呼叫與 token 設定。
+- 整套 compose（EAP 模式）跑完量測超限、機台斷線、配方竄改、微粒污染四個情境，每個情境都確認三片檢查結果已轉送；
+  模擬器模式跑量測超限與微粒污染。畫面以 Chromium 在 1440px 與 390px 截圖確認，無 console 錯誤與橫向捲動。
+
 ## 已知限制
 
 - SQLite 履歷不自動刪除，封存與保留期限尚未定義；只支援單機。

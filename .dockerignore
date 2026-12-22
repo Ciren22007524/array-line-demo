@@ -14,6 +14,12 @@
 !services/fdc/*.py
 !services/fdc/Dockerfile
 !services/fdc/requirements.txt
+!services/common/
+!services/common/*.py
+!services/common/Dockerfile
+!services/common/requirements.txt
+!services/defect-inspection/
+!services/defect-inspection/*.py
 !simulator/
 !simulator/*.py
 !simulator/layout.json

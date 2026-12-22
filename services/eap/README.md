@@ -64,7 +64,7 @@ dotnet run --project src/Eap.Host -- --port 5000 --mqtt 127.0.0.1:1883   # 指�
 S7F5 下載內容計算 SHA-256 比對；不通過就不送 START，並發布 `RMS_CHECK`（ok=false）事件，monitor 產生 `RECIPE_MISMATCH` 並要求 hold。
 
 **展示用故障注入**（真實機台與 EAP 都不會有此介面）：機台的 `POST 127.0.0.1:8084/faults {"type": …}`，
-`jam`、`measurement`（S04 回報 38.0）、`disconnect`（斷開 HSMS 並 15 秒內不接受連線）、`recipe-tamper`、`clear`；`GET /state` 查看機台狀態。
+`jam`、`measurement`（S04 回報 38.0）、`particle`（S05 檢查到一群集中微粒）、`disconnect`（斷開 HSMS 並 15 秒內不接受連線）、`recipe-tamper`、`clear`；`GET /state` 查看機台狀態。
 eap 模式下，監控畫面的故障按鈕會轉送到這裡。
 
 ### Docker
@@ -83,6 +83,7 @@ dotnet test
 | 測試 | 內容 |
 | --- | --- |
 | `LineRunParityTests` | C# 片子移動規則與 `simulator/equipment.py` 逐 tick 對照（正常、卡片、卡片後解除） |
+| `InspectionParityTests` | C# 檢查結果與 `simulator/inspection.py` 逐筆對照（FNV-1a＋xorshift32，含微粒污染） |
 | `EquipmentHandlerTests` | S1F3 全部／指定 SVID、未知 SVID 回零長度、S1F17 重複要求、未建立通訊回 SxF0、S9F3／S9F5 的 MHEAD |
 | `HsmsIntegrationTests` | 同一 process 內起真實 TCP 的 Passive／Active：完整交握與心跳、未知訊息收到 S9F5／S9F3、機台重啟後自動重連並重新交握、指數退避、T3 逾時 |
 | `EventReportTests` | S2F33／F35／F37 設定與 E5 錯誤碼、停用事件不送、S5F3／F5、一批完整事件序列、量測故障不觸發警報、卡片警報設定與解除、EAP 轉換與格式檢查 |
@@ -113,8 +114,10 @@ CI 以 `--check` 確認兩邊一致。
 | 201 | ProcessCompleted（三片出料） | 21 → Clock、LotId |
 | 300 | MeasurementCollected（片子到 S04） | 30 → Clock、LotId、WaferId、Value、Unit |
 | 400 | ProcessStateChanged | 40 → Clock、ProcessState |
+| 500 | InspectionCompleted（片子到 S05） | 50 → Clock、LotId、WaferId、DefectCount、DefectList |
 
-事件資料變數：2001 WaferId（A）、2002 SensorId（A）、2003 MeasurementValue（F4）、2004 MeasurementUnit（A）；
+事件資料變數：2001 WaferId（A）、2002 SensorId（A）、2003 MeasurementValue（F4）、2004 MeasurementUnit（A）、
+2005 DefectCount（U2）、2006 DefectList（`<L <L[4] <U2 x> <U2 y> <A type> <U2 size>>…>`，巢狀清單）；
 狀態變數另有 1006 Clock（A，`YYYYMMDDhhmmsscc`）。報告與連結由 EAP 在 `Eap.Host/EventReports.cs` 定義並於連線後下載，
 機台端只認得 VID 與 CEID。
 

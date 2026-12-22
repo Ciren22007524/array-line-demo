@@ -7,6 +7,7 @@
 # 下方 token 都是公開的展示值，只供 compose 內部網路的服務互相驗證，不可用於其他環境。
 x-mes-token: &mes-token demo-only-service-token-not-a-secret-0001
 x-eap-token: &eap-token demo-only-eap-token-not-a-secret-00000001
+x-quality-token: &quality-token demo-only-quality-token-not-a-secret-01
 
 services:
   mes:
@@ -43,13 +44,27 @@ services:
       EAP_SERVICE_TOKEN: *eap-token
     init: true
 
+  defect-inspection:
+    build:
+      context: .
+      dockerfile: services/common/Dockerfile
+    command: ["python3", "services/defect-inspection/defects_server.py", "--host", "0.0.0.0", "--database", "/data/defects.sqlite"]
+    environment:
+      QUALITY_SERVICE_TOKEN: *quality-token
+    volumes:
+      - demo-defect-data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+
   monitor:
     build:
       context: .
       dockerfile: services/fdc/Dockerfile
     ports:
       - "127.0.0.1:8082:8082"
-    depends_on: [mes, eap]
+    depends_on: [mes, eap, defect-inspection]
     environment:
       DEMO_MODE: "1"
       # 容器內需綁 0.0.0.0 才能接受埠口轉發；主機端只發布到 127.0.0.1。
@@ -62,6 +77,8 @@ services:
       EAP_URL: http://eap:8085
       EAP_SERVICE_TOKEN: *eap-token
       EQUIPMENT_CONTROL_URL: http://equipment:8084
+      DEFECT_INSPECTION_URL: http://defect-inspection:8086
+      QUALITY_SERVICE_TOKEN: *quality-token
     volumes:
       - demo-monitor-data:/data
     init: true
@@ -72,3 +89,4 @@ services:
 volumes:
   demo-mes-data:
   demo-monitor-data:
+  demo-defect-data:

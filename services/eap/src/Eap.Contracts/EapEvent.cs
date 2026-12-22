@@ -28,6 +28,8 @@ public sealed record EapEvent
     /// <summary>RMS_CHECK：配方檢查是否通過；Reason 為未通過原因。</summary>
     public bool? Ok { get; init; }
     public string? Reason { get; init; }
+    /// <summary>INSPECTION：檢查站回報的缺陷（座標 mm、尺寸 µm）。</summary>
+    public IReadOnlyList<Defect>? Defects { get; init; }
     public SecsRef? Secs { get; init; }
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -39,6 +41,8 @@ public sealed record EapEvent
 }
 
 public sealed record SecsRef(int Stream, int Function, uint? Ceid = null);
+
+public sealed record Defect(int X, int Y, string Type, int SizeUm);
 
 /// <summary>事件種類。</summary>
 public static class EventKind
@@ -53,4 +57,5 @@ public static class EventKind
     public const string Heartbeat = "HEARTBEAT";
     public const string Connection = "CONNECTION";
     public const string RmsCheck = "RMS_CHECK";
+    public const string Inspection = "INSPECTION";
 }

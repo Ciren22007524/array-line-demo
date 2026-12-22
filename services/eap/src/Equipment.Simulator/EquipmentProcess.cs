@@ -16,7 +16,7 @@ public sealed class EquipmentProcess(EquipmentHandler handler)
     public LineRun? Run { get; private set; }
     private EquipmentState State => handler.State;
 
-    /// <summary>展示用故障：jam（片子卡在 S03）、measurement（S04 回報 38.0）、null 清除。</summary>
+    /// <summary>展示用故障：jam（片子卡在 S03）、measurement（S04 回報 38.0）、particle（S05 檢查到集中微粒）、null 清除。</summary>
     public string? Fault
     {
         get { lock (gate) return fault; }
@@ -131,6 +131,17 @@ public sealed class EquipmentProcess(EquipmentHandler handler)
                     messages.Add(handler.EventReport(Ceid.MeasurementCollected, new Dictionary<uint, Item>
                     {
                         [Dvid.WaferId] = A(transition.WaferId), [Dvid.MeasurementValue] = F4(value), [Dvid.MeasurementUnit] = A("°C"),
+                    }));
+                }
+                if (transition is { SensorId: "S05", Edge: "ON" })
+                {
+                    // 與 simulator/inspection.py 相同的展示缺陷；particle 故障時加上一群集中的微粒。
+                    var defects = Inspection.Inspect(transition.WaferId, fault == "particle");
+                    messages.Add(handler.EventReport(Ceid.InspectionCompleted, new Dictionary<uint, Item>
+                    {
+                        [Dvid.WaferId] = A(transition.WaferId),
+                        [Dvid.DefectCount] = U2((ushort)defects.Count),
+                        [Dvid.DefectList] = L(defects.Select(d => L(U2((ushort)d.X), U2((ushort)d.Y), A(d.Type), U2((ushort)d.SizeUm)))),
                     }));
                 }
             }

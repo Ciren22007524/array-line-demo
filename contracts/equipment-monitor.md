@@ -50,11 +50,12 @@ MES 繼續由 Java 25 服務提供，不改變原有 API。
 
 | 方法與路徑 | JSON body / 回應 |
 | --- | --- |
-| `GET /api/state` | mode、now、layout、settings、run、alarms、mes 與最近 80 筆 events |
+| `GET /api/state` | mode、now、layout、settings、run、alarms、mes、quality 與最近 80 筆 events |
+| `GET /api/quality/layout`、`/api/quality/lots/{lotId}`、`/api/quality/wafers/{waferId}` | 轉呼叫缺陷檢查服務（見[品質服務 API](quality-api.md)）；未設定時 404 `quality_disabled`，服務離線 503 |
 | `POST /api/commands/new` | `{}`；建立三片展示批次並同步 MES；未完成批次不可覆蓋 |
 | `POST /api/commands/start` | `{}`；異常未處理或 MES 未確認 ACTIVE 時拒絕 |
 | `POST /api/commands/pause` | `{}`；暫停位置步進，保持心跳 |
-| `POST /api/commands/fault` | `{"type":"jam"}`；允許 jam、measurement、disconnect、clear |
+| `POST /api/commands/fault` | `{"type":"jam"}`；允許 jam、measurement、particle、disconnect、clear（EAP 模式另有 recipe-tamper） |
 | `POST /api/commands/release` | `{"reason":"展示複判正常"}`；人工確認原因 1–512 字 |
 | `POST /api/commands/settings` | `{"lower":20,"upper":30,"dwellSeconds":12,"staleSeconds":8}` |
 
@@ -67,6 +68,8 @@ POST 只接受 `application/json`，body 上限 8 KiB；跨來源瀏覽器寫入
 `run.wafers[].position`：-1 待進料，0/2/4/6/8/10 為 S01–S06 ON，
 1/3/5/7/9/11 為站間搬送，12 為出料完成。顯示位置時必須同時核對心跳新鮮度。
 Sensor 事件帶 waferId、sensorId、edge（ON/OFF）與伺服器時間；事件 ID 由持久層遞增。
+片子到 S05 時產生 `INSPECTION` 事件（waferId、defectCount、byType），`run.inspections` 記錄各片缺陷數；
+完整缺陷清單經 outbox 轉送缺陷檢查服務。`quality.services` 列出已設定的品質服務，`quality.outbox` 為尚未送出的筆數。
 此 API 不接受外部 sensor 回報；真實設備的事件序號、去重、亂序與時間校正需要後續 adapter。
 
 ## 保存與邊界
