@@ -28,6 +28,51 @@ public class EquipmentHandlerTests
     }
 
     [Fact]
+    public void S6F23_reports_no_data_busy_and_accepts_transmit_or_purge()
+    {
+        var handler = Communicating();
+        byte Rsda(HandlerResult result) => result.Reply!.SecsItem!.FirstValue<byte>();
+        HandlerResult Request(byte rsdc) => handler.Handle(new SecsMessage(6, 23, true) { SecsItem = U1(rsdc) }, 1, 0);
+
+        var empty = Request(Rsdc.Transmit);
+        Assert.Equal((byte)24, empty.Reply!.F);
+        Assert.Equal(Eap.Contracts.Rsda.NoSpoolData, Rsda(empty));
+        Assert.Null(empty.Spool);
+
+        handler.State.SpoolActual = 3;
+        var purge = Request(Rsdc.Purge);
+        Assert.Equal((Eap.Contracts.Rsda.Ok, SpoolAction.Purge), (Rsda(purge), purge.Spool!.Value));
+        Assert.False(handler.State.SpoolTransmitting);
+
+        var transmit = Request(Rsdc.Transmit);
+        Assert.Equal((Eap.Contracts.Rsda.Ok, SpoolAction.Transmit), (Rsda(transmit), transmit.Spool!.Value));
+        Assert.True(handler.State.SpoolTransmitting);
+        var busy = Request(Rsdc.Transmit);
+        Assert.Equal(Eap.Contracts.Rsda.Busy, Rsda(busy));
+        Assert.Null(busy.Spool);
+
+        foreach (var bad in new Item[] { U1(2), A("0"), L() })
+        {
+            var rejected = handler.Handle(new SecsMessage(6, 23, true) { SecsItem = bad }, 9, 0);
+            Assert.Null(rejected.Reply);
+            Assert.Equal((byte)7, rejected.S9!.F);
+        }
+    }
+
+    [Fact]
+    public void Spool_counts_are_readable_as_U4_status_variables()
+    {
+        var handler = Communicating();
+        handler.State.SpoolActual = 4;
+        handler.State.SpoolTotal = 9;
+        var items = handler.Handle(new SecsMessage(1, 3, true) { SecsItem = L(U4(Svid.SpoolCountActual), U4(Svid.SpoolCountTotal)) }, 1, 0)
+            .Reply!.SecsItem!.Items;
+        Assert.Equal((SecsFormat.U4, 4u, 9u), (items[0].Format, items[0].FirstValue<uint>(), items[1].FirstValue<uint>()));
+        // 空清單仍只回 Svid.All 的五個值，舊版 EAP 的 ParseStatus 不受影響。
+        EquipmentLink.ParseStatus(handler.Handle(new SecsMessage(1, 3, true) { SecsItem = L() }, 2, 0).Reply!);
+    }
+
+    [Fact]
     public void S1F17_goes_online_and_reports_already_online_the_second_time()
     {
         var handler = Communicating();

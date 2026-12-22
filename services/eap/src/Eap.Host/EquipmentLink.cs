@@ -179,6 +179,8 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log, IEventSink? s
                 Connected = true, LotId = status.LotId, Ppid = status.CurrentPpid,
                 ProcessState = status.ProcessState.ToString().ToUpperInvariant(),
             });
+            // 先發布連線恢復，再要求補送，monitor 收到的順序固定為「連線 → 斷線期間的事件」。
+            await RecoverSpoolAsync(cancellation);
             await HeartbeatAsync(lost.Task, cancellation);
         }
         catch (Exception error) when (error is SecsException or HandshakeException or InvalidOperationException)
@@ -246,6 +248,34 @@ public sealed class EquipmentLink(EapOptions options, SecsLog log, IEventSink? s
         {
             ["reports"] = EventReports.Reports.Count, ["events"] = EventReports.Links.Count,
         });
+    }
+
+    /// <summary>
+    /// GEM spool 回收：S1F3 讀 SpoolCountActual／Total，有暫存才送 S6F23 RSDC=0 要求補送。
+    /// Total 大於 Actual 代表機台暫存超過上限、丟棄了較舊的訊息，記錄 eap.spool_overflow。
+    /// </summary>
+    private async Task RecoverSpoolAsync(CancellationToken cancellation)
+    {
+        var (actual, total) = await SpoolCountsAsync(cancellation);
+        if (actual == 0)
+            return;
+        if (total > actual)
+            log.Event("eap.spool_overflow", new() { ["lost"] = total - actual, ["spooled"] = actual });
+        using var s6f24 = await SendAsync(new SecsMessage(6, 23, true) { Name = "RequestSpooledData", SecsItem = U1(Rsdc.Transmit) }, cancellation);
+        var rsda = s6f24.SecsItem is { Format: SecsFormat.Binary, Count: 1 } ack ? ack.FirstValue<byte>() : byte.MaxValue;
+        log.Event(rsda == Rsda.Ok ? "eap.spool_requested" : "eap.spool_rejected", new() { ["spooled"] = actual, ["rsda"] = rsda });
+    }
+
+    private async Task<(uint Actual, uint Total)> SpoolCountsAsync(CancellationToken cancellation)
+    {
+        using var s1f4 = await SendAsync(new SecsMessage(1, 3, true)
+        {
+            Name = "SelectedEquipmentStatusRequest", SecsItem = L(U4(Svid.SpoolCountActual), U4(Svid.SpoolCountTotal)),
+        }, cancellation);
+        if (s1f4.SecsItem is not { Format: SecsFormat.List, Count: 2 } list
+            || list[0].Format != SecsFormat.U4 || list[1].Format != SecsFormat.U4)
+            throw new HandshakeException("S1F4 spool counts must be two U4 values");
+        return (list[0].FirstValue<uint>(), list[1].FirstValue<uint>());
     }
 
     /// <summary>S1F4 依 <see cref="Svid.All"/> 的順序回傳五個值，格式不符就拒絕。</summary>

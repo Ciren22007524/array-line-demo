@@ -31,16 +31,29 @@ public sealed class EquipmentState
     public HashSet<uint> EnabledAlarms { get; } = [];
     /// <summary>目前發生中的警報。</summary>
     public HashSet<uint> ActiveAlarms { get; } = [];
+    /// <summary>暫存中的訊息數（SVID 1007），由 EquipmentServer 維護。</summary>
+    public int SpoolActual { get; set; }
+    /// <summary>這次暫存期間累計暫存數（SVID 1008），暫存清空後歸零。</summary>
+    public int SpoolTotal { get; set; }
+    /// <summary>正在補送暫存訊息；此時再收到 S6F23 回 RSDA=1。</summary>
+    public bool SpoolTransmitting { get; set; }
     /// <summary>機台上保存的配方：PPID → 內容。</summary>
     public Dictionary<string, string> Recipes { get; } = Simulator.Recipes.Defaults();
 }
 
-/// <summary>處理結果：Reply 為直接回覆的次要訊息；S9 為另外送出的 S9Fx 錯誤通知；After 為回覆後要送出的事件。</summary>
-public sealed record HandlerResult(SecsMessage? Reply, SecsMessage? S9, string Outcome, List<SecsMessage>? After = null);
+/// <summary>S6F23 接受後要由 EquipmentServer 執行的暫存動作。</summary>
+public enum SpoolAction { Transmit, Purge }
+
+/// <summary>
+/// 處理結果：Reply 為直接回覆的次要訊息；S9 為另外送出的 S9Fx 錯誤通知；After 為回覆後要送出的事件；
+/// Spool 為回覆後要執行的暫存動作。
+/// </summary>
+public sealed record HandlerResult(SecsMessage? Reply, SecsMessage? S9, string Outcome, List<SecsMessage>? After = null,
+    SpoolAction? Spool = null);
 
 /// <summary>
 /// 機台端的訊息處理，與 socket 分離以便單元測試。
-/// 支援 S1F1／F3／F13／F17、S2F33／F35／F37、S5F3／F5；未建立通訊前除 S1F13 外一律回 SxF0；
+/// 支援 S1F1／F3／F13／F17、S2F33／F35／F37、S5F3／F5、S6F23；未建立通訊前除 S1F13 外一律回 SxF0；
 /// 不認得的 stream 送 S9F3、不認得的 function 送 S9F5。
 /// </summary>
 public sealed class EquipmentHandler(EquipmentState state)
@@ -50,12 +63,13 @@ public sealed class EquipmentHandler(EquipmentState state)
         [1] = [1, 3, 13, 17],
         [2] = [33, 35, 37, 41],
         [5] = [3, 5],
+        [6] = [23],
         [7] = [5, 19],
     };
 
     /// <summary>機台認得的變數：狀態變數與事件資料變數。</summary>
     public static readonly HashSet<uint> KnownVariables =
-        [.. Svid.All, Svid.Clock, Dvid.WaferId, Dvid.SensorId, Dvid.MeasurementValue, Dvid.MeasurementUnit,
+        [.. Svid.All, Svid.Clock, Svid.SpoolCountActual, Svid.SpoolCountTotal, Dvid.WaferId, Dvid.SensorId, Dvid.MeasurementValue, Dvid.MeasurementUnit,
          Dvid.DefectCount, Dvid.DefectList];
 
     public EquipmentState State { get; } = state;
@@ -85,12 +99,33 @@ public sealed class EquipmentHandler(EquipmentState state)
             (2, 41) => HostCommand?.Invoke(primary) ?? Ack(2, 42, "HostCommandAcknowledge", HcAck.InvalidCommand, "S2F42 HCACK=1"),
             (5, 3) => EnableAlarms(primary),
             (5, 5) => ListAlarms(primary),
+            (6, 23) => RequestSpooledData(primary, systemBytes, deviceId),
             (7, 19) => new(new SecsMessage(7, 20, false)
             {
                 Name = "CurrentEPPDData", SecsItem = L(State.Recipes.Keys.Order().Select(ppid => A(ppid))),
             }, null, $"S7F20 {State.Recipes.Count} recipes"),
             _ => ProcessProgram(primary),
         };
+    }
+
+    /// <summary>
+    /// S6F23 &lt;U1 RSDC&gt;：0 補送、1 清除。RSDA：0 接受、1 正在補送稍後再試、2 沒有暫存資料。
+    /// 格式錯誤送 S9F7。補送或清除在回覆 S6F24 之後由 EquipmentServer 執行。
+    /// </summary>
+    private HandlerResult RequestSpooledData(SecsMessage primary, int systemBytes, ushort deviceId)
+    {
+        if (primary.SecsItem is not { Format: SecsFormat.U1, Count: 1 } item || item.FirstValue<byte>() is not (Rsdc.Transmit or Rsdc.Purge))
+            return new(null, S9(7, primary, systemBytes, deviceId), "S9F7 illegal RSDC");
+        var rsdc = item.FirstValue<byte>();
+        SecsMessage Reply(byte rsda) => new(6, 24, false) { Name = "RequestSpooledDataAcknowledge", SecsItem = B(rsda) };
+        if (State.SpoolTransmitting)
+            return new(Reply(Rsda.Busy), null, "S6F24 RSDA=1 transmitting");
+        if (State.SpoolActual == 0)
+            return new(Reply(Rsda.NoSpoolData), null, "S6F24 RSDA=2 no spooled data");
+        var action = rsdc == Rsdc.Transmit ? SpoolAction.Transmit : SpoolAction.Purge;
+        if (action == SpoolAction.Transmit)
+            State.SpoolTransmitting = true;
+        return new(Reply(Rsda.Ok), null, $"S6F24 RSDA=0 {action.ToString().ToLowerInvariant()} {State.SpoolActual}", Spool: action);
     }
 
     private HandlerResult EstablishCommunication()
@@ -128,6 +163,8 @@ public sealed class EquipmentHandler(EquipmentState state)
         Svid.StageTemperature => F4(State.StageTemperature),
         Svid.LotId => A(State.LotId),
         Svid.Clock => A(State.Clock().ToString("yyyyMMddHHmmssff")),
+        Svid.SpoolCountActual => U4((uint)State.SpoolActual),
+        Svid.SpoolCountTotal => U4((uint)State.SpoolTotal),
         _ when data is not null && data.TryGetValue(vid, out var item) => item,
         _ => L(),
     };

@@ -88,7 +88,7 @@ dotnet test
 | `HsmsIntegrationTests` | 同一 process 內起真實 TCP 的 Passive／Active：完整交握與心跳、未知訊息收到 S9F5／S9F3、機台重啟後自動重連並重新交握、指數退避、T3 逾時 |
 | `EventReportTests` | S2F33／F35／F37 設定與 E5 錯誤碼、停用事件不送、S5F3／F5、一批完整事件序列、量測故障不觸發警報、卡片警報設定與解除、EAP 轉換與格式檢查 |
 | `HostCommandTests` | S2F41 狀態機與 HCACK、START 參數錯誤的 CPACK、未知配方、ALARM 中拒絕 START、golden checksum |
-| `CommandIntegrationTests` | 真實 HSMS＋HTTP：RMS 通過後開工、重複 START 回 5、配方遭改或不存在時擋下、ALARM 中 START 回 2、斷線 503、斷線期間事件 spool 補送、token 驗證 |
+| `CommandIntegrationTests` | 真實 HSMS＋HTTP：RMS 通過後開工、重複 START 回 5、配方遭改或不存在時擋下、ALARM 中 START 回 2、斷線 503、斷線期間事件暫存並在 S6F23 後補送（連線事件先於補送事件）、token 驗證 |
 | `MqttIntegrationTests` | 機台 ⇄ HSMS ⇄ EAP → MQTT broker（in-process）→ 訂閱端：事件順序、epoch／seq、retained status、警報、正常結束的 OFFLINE |
 
 對照資料由 Python 產生；修改 `equipment.py` 後執行 `python3 scripts/export_equipment_trace.py` 更新，
@@ -118,7 +118,7 @@ CI 以 `--check` 確認兩邊一致。
 
 事件資料變數：2001 WaferId（A）、2002 SensorId（A）、2003 MeasurementValue（F4）、2004 MeasurementUnit（A）、
 2005 DefectCount（U2）、2006 DefectList（`<L <L[4] <U2 x> <U2 y> <A type> <U2 size>>…>`，巢狀清單）；
-狀態變數另有 1006 Clock（A，`YYYYMMDDhhmmsscc`）。報告與連結由 EAP 在 `Eap.Host/EventReports.cs` 定義並於連線後下載，
+狀態變數另有 1006 Clock（A，`YYYYMMDDhhmmsscc`）、1007 SpoolCountActual 與 1008 SpoolCountTotal（U4，見「事件暫存」）。報告與連結由 EAP 在 `Eap.Host/EventReports.cs` 定義並於連線後下載，
 機台端只認得 VID 與 CEID。
 
 | ALID | 名稱 | 觸發 |
@@ -144,8 +144,9 @@ CI 以 `--check` 確認兩邊一致。
 | S2F41／S2F42 | EAP → 機台 | 遠端指令 START（LOTID、PPID、WAFERIDS）、PAUSE、RESUME | HCACK 與每個錯誤參數的 CPACK |
 | S7F19／S7F20 | EAP → 機台 | 列出機台上的配方 | PPID 清單 |
 | S7F5／S7F6 | EAP → 機台 | 下載配方內容 | `<L PPID PPBODY>`；不存在回零長度清單 |
+| S6F23／S6F24 | EAP → 機台 | 要求暫存訊息：RSDC 0 補送、1 清除 | RSDA：0 接受、1 正在補送稍後再試、2 沒有暫存資料；RSDC 不合法送 S9F7 |
 | SxF0 | 機台 → EAP | 尚未 S1F13 就送其他訊息 | 中止該交易 |
-| S9F3／S9F5 | 機台 → EAP | 不支援的 stream／function | 帶回原訊息 10 bytes 標頭（MHEAD） |
+| S9F3／S9F5／S9F7 | 機台 → EAP | 不支援的 stream／function、資料格式不合法 | 帶回原訊息 10 bytes 標頭（MHEAD） |
 
 SML 範例（取自 EAP 日誌）：
 
@@ -238,8 +239,21 @@ stateDiagram-v2
 - **整條連線重建**：任何失敗都丟棄整個 HSMS 連線物件，等待後重新建立，再從 S1F13 開始完整交握。
   secs4net 連線失敗時只透過 logger 回報並自行等待固定的 T5，因此重試時間由 `EquipmentLink` 自己控制，T5 設得很長不使用。
 - **兩層心跳**：HSMS Linktest 確認 TCP／HSMS 連線；S1F1 確認機台應用程式仍在回應。
-- **事件暫存（spool）**：HSMS 中斷期間產生的 S6F11／S5F1 依序暫存（上限 500 筆），EAP 重連並重新啟用事件後補送；
-  因此斷線時機台仍可把手上的批次跑完，monitor 收到補送事件後位置與完成狀態一致。
+- **事件暫存（GEM spooling）**：HSMS 中斷或事件尚未啟用時，S6F11／S5F1 依序暫存（上限 500 筆，滿了丟最舊的）。
+  重連後機台**持續暫存**，直到 EAP 要求為止，新事件排在暫存之後，順序不會亂：
+
+  ```text
+  S1F13 → S1F17 → S1F3 → S2F33/35/37 → S5F3       重新建立通訊與事件設定
+  （EAP 發布 CONNECTION connected=true）
+  S1F3 W <L <U4 1007> <U4 1008>>                   查詢暫存筆數
+  S1F4   <L <U4 12> <U4 12>>
+  S6F23 W <U1 0>                                   要求補送
+  S6F24   <B 0x00>                                 RSDA=0，接著依序送出 12 筆 S6F11
+  ```
+
+  沒有暫存時不送 S6F23。SpoolCountTotal 大於 Actual 代表超過上限、較舊的訊息已丟棄，EAP 記錄 `eap.spool_overflow`。
+  EAP 先發布連線恢復再要求補送，monitor 收到的順序固定為「連線 → 斷線期間的事件」；
+  斷線時機台仍可把手上的批次跑完，補送後位置與完成狀態一致。
 - **機台端**：斷線就回到「未建立通訊」，EAP 重連後必須重新送 S1F13；Control State 維持，因此第二次 S1F17 回 ONLACK=2。
 - **日誌**：每則訊息記錄方向、SxFy、SystemBytes 與 SML；回覆以相同 SystemBytes 對應送出時間算出 `elapsedMs`。
   T3 逾時記為 `secs.t3_timeout`，SxF0／S9Fx 記為 `secs.transaction_failed`。
@@ -247,6 +261,6 @@ stateDiagram-v2
 ## 限制
 
 - 只實作 HSMS-SS（單一 session），不支援 SECS-I（RS-232）。
-- 事件暫存是簡化版：放在記憶體、斷線後重新啟用事件即補送，未實作 GEM 的 S6F23 spool 控制與持久化。
+- 事件暫存放在機台程式的記憶體，機台程式重啟就消失（模擬機台的加工狀態同樣不保存）；未實作 S2F43 依 stream 設定暫存範圍。
 - RMS 只做 checksum 比對，未實作配方上傳（S7F3）或版本管理。
 - 未實作 E40、E87、E90、E94 等 GEM300 標準。
