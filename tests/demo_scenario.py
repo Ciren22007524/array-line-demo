@@ -139,6 +139,7 @@ def main():
         step('人工複判 release，MES 恢復 ACTIVE，繼續流片')
         call('/api/commands/start', {})
     state = wait('lot COMPLETED', lambda s: s['mes']['actual'] == 'COMPLETED', timeout=240)
+    check_equipment_states(state)
     actors = {e.get('actor') for e in state['events'] if e['kind'] == 'OPERATOR_COMMAND'}
     assert actors == {session['user']['sub']}, actors
     step(f'三片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 {session["user"]["sub"]}')
@@ -165,6 +166,19 @@ def check_quality(state, lot):
         if 'followup' in state['quality']['services']:
             check_follow_up(state, lot, review['status'])
     return summary
+
+
+def check_equipment_states(state):
+    """設備狀態時間軸要包含生產與待複判；斷線情境另有非計畫停機。"""
+    summary = state['equipmentStates']
+    seen = {s['state'] for s in summary['segments']}
+    expected = {'ENGINEERING'} | ({'UNSCHEDULED_DOWN'} if ARGS.scenario == 'disconnect' else set())
+    expected |= set() if ARGS.scenario == 'recipe' else {'PRODUCTIVE'}
+    assert expected <= seen, (expected, seen)
+    if ARGS.scenario == 'disconnect':
+        assert summary['failures'] >= 1 and summary['mttrSeconds'], summary
+    step(f'設備狀態：可用率 {summary["availability"]:.1%}、停機 {summary["failures"]} 次、'
+         f'MTTR {summary["mttrSeconds"] or "—"} 秒；時間軸 {"、".join(sorted(seen))}')
 
 
 def recover_recipe():

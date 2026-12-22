@@ -122,6 +122,7 @@ function render() {
   renderAnalyticsState();
   renderFollowUpState();
   renderRecipeState();
+  renderEquipmentStates();
   $('event-rows').innerHTML = state.events.length ? state.events.map(e => `<tr><td class="mono">${time(e.at)}</td><td><span class="event-kind ${e.kind==='ALARM'?'alarm':''}">${esc(e.kind)}</span></td><td class="mono">${esc(e.waferId || e.lotId || '—')}</td><td>${esc(eventDetail(e))}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">等待第一筆 sensor 事件。</td></tr>';
   updateControls();
 }
@@ -136,7 +137,29 @@ function eventDetail(e) {
   if (e.kind === 'QUALITY_REJECTED') return `品質服務拒收 ${e.path}：${e.error || e.status}`;
   if (e.kind.startsWith('MES_')) return `MES 已確認 ${e.status}`;
   if (e.kind === 'RELEASE_REQUEST') return e.reason;
+  if (e.kind === 'EQUIPMENT_STATE') return `設備狀態 → ${(EQ_STATE[e.state] || [e.state])[0]}：${e.reason}`;
+  if (e.kind === 'EAP_RECIPE') return `RMS ${({UPLOADED:'上傳',APPROVED:'核准',DOWNLOADED:'下載'}[e.action] || e.action)} ${e.ppid} v${e.version} · ${e.actor}`;
+  if (e.kind === 'EAP_RMS_CHECK') return e.ok ? `RMS 檢查通過 ${e.ppid}` : `RMS 擋下 ${e.ppid}：${e.reason}`;
   return ({RUN_CREATED:'建立 3 片展示批次',RUN_COMPLETE:'所有片號已出料，要求 MES 完站',START:'開始 / 恢復流片',PAUSE:'操作人員暫停',SETTINGS:'更新展示 FDC 門檻'}[e.kind] || e.kind);
+}
+
+// 設備狀態（簡化 E10）：時間軸為最近 60 分鐘，資料隨 /api/state 一起送來。
+const EQ_STATE = {PRODUCTIVE:['生產','productive'], STANDBY:['待機','standby'], ENGINEERING:['工程（待複判）','engineering'], UNSCHEDULED_DOWN:['非計畫停機','down']};
+function renderEquipmentStates() {
+  const summary = state?.equipmentStates, current = state?.equipmentState;
+  if (!summary || !current) return;
+  const [label, tone] = EQ_STATE[current.state] || [current.state, 'standby'];
+  $('eq-state').textContent = `${label} · ${duration(state.now - current.since)}`;
+  $('eq-state').className = 'badge eq-' + tone;
+  $('eq-reason').textContent = current.reason;
+  $('eq-availability').textContent = percent(summary.availability);
+  $('eq-utilization').textContent = percent(summary.utilization);
+  $('eq-mtbf').textContent = duration(summary.mtbfSeconds);
+  $('eq-mttr').textContent = duration(summary.mttrSeconds);
+  $('eq-failures').textContent = `${summary.failures} 次停機 · 觀察 ${duration(summary.observedSeconds)}`;
+  const start = state.now - summary.window;
+  $('eq-timeline').innerHTML = summary.segments.map(s => `<span class="eq-${(EQ_STATE[s.state] || [0, 'standby'])[1]}" style="left:${((s.from - start) / summary.window * 100).toFixed(3)}%;width:${Math.max((s.to - s.from) / summary.window * 100, 0.15).toFixed(3)}%" title="${esc((EQ_STATE[s.state] || [s.state])[0])} · ${esc(s.reason)} · ${duration(s.to - s.from)}"></span>`).join('');
+  $('eq-legend').innerHTML = Object.entries(EQ_STATE).map(([key, [name, cls]]) => `<span><i class="eq-${cls}"></i>${name} ${duration(summary.seconds[key])}</span>`).join('');
 }
 
 // 缺陷檢查：畫面每秒輪詢 /api/state，但只在批次、檢查筆數或待轉送數量改變時才向品質服務取資料。

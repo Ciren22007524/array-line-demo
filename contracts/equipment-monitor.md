@@ -50,7 +50,7 @@ MES 繼續由 Java 25 服務提供，不改變原有 API。
 
 | 方法與路徑 | JSON body / 回應 |
 | --- | --- |
-| `GET /api/state` | mode、now、layout、settings、run、alarms、mes、quality 與最近 80 筆 events |
+| `GET /api/state` | mode、now、layout、settings、run、alarms、mes、quality、equipmentState、equipmentStates 與最近 80 筆 events |
 | `GET /api/quality/layout`、`/api/quality/lots/{lotId}`、`/api/quality/wafers/{waferId}` | 轉呼叫缺陷檢查服務（見[品質服務 API](quality-api.md)）；未設定時 404 `quality_disabled`，服務離線 503 |
 | `GET /api/analytics/summary?lotId=…`、`/api/analytics/lots/{lotId}` | 轉呼叫統計分析服務，規則同上 |
 | `GET /api/recipes` | EAP 模式：轉呼叫 EAP `GET /recipes`（配方版本與機台現況）；模擬器模式 404 `recipes_unavailable`，EAP 離線 503 |
@@ -75,6 +75,23 @@ POST 只接受 `application/json`，body 上限 8 KiB；跨來源瀏覽器寫入
 Sensor 事件帶 waferId、sensorId、edge（ON/OFF）與伺服器時間；事件 ID 由持久層遞增。
 片子到 S05 時產生 `INSPECTION` 事件（waferId、defectCount、byType），`run.inspections` 記錄各片缺陷數；
 完整缺陷清單經 outbox 轉送缺陷檢查服務。`quality.services` 列出已設定的品質服務，`quality.outbox` 為尚未送出的筆數。
+
+## 設備狀態
+
+依 SEMI E10 精神簡化的四種狀態（`services/fdc/equipment_state.py`），依序判斷：
+
+| 狀態 | 條件 |
+| --- | --- |
+| `UNSCHEDULED_DOWN` | 通訊中斷、機台回報 ALARM、模擬器卡片故障 |
+| `ENGINEERING` | 有待複判的 FDC 異常或 MES hold（設備正常，等工程師處置） |
+| `PRODUCTIVE` | 批次加工中 |
+| `STANDBY` | 其他 |
+
+- `equipmentState`：`{state, reason, since}` 目前狀態與開始時間。
+- `equipmentStates`：最近 60 分鐘的統計：`seconds`（各狀態秒數）、`availability`（1 − 非計畫停機 ÷ 觀察時間）、
+  `utilization`（生產 ÷ 觀察時間）、`failures`（視窗內開始的停機次數）、`mtbfSeconds`（生產時間 ÷ 停機次數）、
+  `mttrSeconds`（停機時間 ÷ 停機次數）、`segments`（時間軸片段，最多 200 段）。沒有停機時 MTBF／MTTR 為 null。
+- 狀態或原因改變時寫入 monitor SQLite 的 `equipment_states` 表（與其他狀態同一交易），並記一筆 `EQUIPMENT_STATE` 事件。
 此 API 不接受外部 sensor 回報；真實設備的事件序號、去重、亂序與時間校正需要後續 adapter。
 
 ## 保存與邊界
