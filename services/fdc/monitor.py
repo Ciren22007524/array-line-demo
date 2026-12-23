@@ -435,7 +435,7 @@ class Monitor:
             before = deepcopy(self.state)
             pending = list(self.pending)
             try:
-                self._command(name, payload)
+                self._command(name, payload, actor)
                 self.track_state()
                 self.last_command_at = self.clock()
                 if actor:
@@ -454,7 +454,7 @@ class Monitor:
             self.save()
             return self.snapshot()
 
-    def _command(self, name, payload):
+    def _command(self, name, payload, actor=None):
         run = self.state['run']
         if name == 'new':
             if run and not (all(w['completed'] for w in run['wafers'])
@@ -533,6 +533,8 @@ class Monitor:
             else:
                 run['fault'] = fault
             self.event('FAULT', type=fault)
+        elif name in ('split', 'rework'):
+            self.disposition(name, run, payload, actor or 'demo-operator')
         elif name == 'release':
             reason = payload.get('reason')
             if not isinstance(reason, str) or not reason.strip() or len(reason) > 512:
@@ -553,6 +555,65 @@ class Monitor:
             self.event('RELEASE_REQUEST', reason=reason.strip())
         else:
             raise ValueError('Unknown command')
+
+    def disposition(self, name, run, payload, actor):
+        """hold 批次的另外兩種處置：拆出異常片號成子批（子批維持 hold），或整批回本站重工。
+        兩者都直接呼叫 MES，成功後才改本地狀態；EAP 模式的片號在實體機台上，需實際搬運，暫不支援。"""
+        label = '拆批' if name == 'split' else '重工'
+        if self.source is not None:
+            raise Conflict(f'EAP 模式尚未支援{label}：機台上的片號需實際搬運')
+        reason = payload.get('reason')
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 512:
+            raise ValueError(f'請輸入 1–512 字{label}原因')
+        reason = reason.strip()
+        open_alarms = [a for a in self.state['alarms'] if not a['resolvedAt']]
+        if self.state['mes']['actual'] != 'HELD' or self.state['mes']['error'] or not open_alarms:
+            raise Conflict(f'只有 MES 已確認 hold 且有待複判異常的批次可{label}')
+        lot_id = run['lotId']
+        if name == 'split':
+            active = [w for w in run['wafers'] if not w.get('splitLot')]
+            flagged = [w['id'] for w in active if w['id'] in {a.get('waferId') for a in open_alarms}]
+            if not flagged:
+                raise Conflict('待複判異常沒有對應片號（例如 sensor 逾時），無法拆批')
+            if len(flagged) == len(active):
+                raise Conflict('異常片號涵蓋整批，請改用重工或 release')
+            child = f"{lot_id}.H{len(run.get('splits', [])) + 1}"
+            status, reply = self.mes_call(f'/lots/{lot_id}/split', {
+                'childLotId': child, 'waferIds': ','.join(flagged), 'reason': reason, 'actor': actor})
+            if status == 409 and reply.get('error') == 'lot_exists':
+                # 上次 MES 已完成但回應遺失：子批的母批與片號相符才視為同一次拆批。
+                status, reply = self.mes_call('/lots/' + child)
+                if status != 200 or reply.get('parentLotId') != lot_id or reply.get('waferIds') != flagged:
+                    raise Conflict(f'MES 已有子批 {child}，但內容不符；請人工確認')
+            elif status != 201:
+                raise Conflict(f"MES 拒絕拆批：{reply.get('error') or status}")
+            for wafer in run['wafers']:
+                if wafer['id'] in flagged:
+                    wafer.update(splitLot=child, completed=True, since=self.clock())
+            run.setdefault('splits', []).append({'lotId': child, 'waferIds': flagged, 'reason': reason, 'at': self.clock()})
+            self.event('LOT_SPLIT', lotId=lot_id, childLotId=child, waferIds=flagged, reason=reason, actor=actor)
+            return
+        if run['fault'] or not run['connected']:
+            raise Conflict('請先解除模擬故障，再送重工')
+        status, reply = self.mes_call(f'/lots/{lot_id}/rework', {'stationId': 'DEMO-SENSOR', 'reason': reason, 'actor': actor})
+        if status != 200:
+            raise Conflict(f"MES 拒絕重工：{reply.get('error') or status}")
+        now = self.clock()
+        for alarm in open_alarms:
+            alarm['resolvedAt'] = now
+        for wafer in run['wafers']:
+            if not wafer.get('splitLot'):
+                wafer.update(position=-1, completed=False, since=now)
+        run.update(tick=0, running=False, reworkCount=reply.get('reworkCount', run.get('reworkCount', 0) + 1))
+        self.state['mes'].update(actual=reply.get('status', 'ACTIVE'), desired='ACTIVE', releaseRequested=False)
+        self.event('LOT_REWORK', lotId=lot_id, stationId='DEMO-SENSOR', reworkCount=run['reworkCount'],
+                   reason=reason, actor=actor)
+
+    def mes_call(self, path, fields=None):
+        try:
+            return self.mes.request(path, fields)
+        except (OSError, ValueError) as error:
+            raise Conflict(f'MES 連線失敗，請重新整理確認狀態：{type(error).__name__}') from None
 
     def track_equipment(self, kind, item):
         """記錄機台目前在跑哪一批；PROCESS_STATE 報告不帶批號，回到 IDLE 時才清掉。"""

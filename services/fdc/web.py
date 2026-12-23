@@ -24,7 +24,7 @@ DEMO_ACTOR = {'sub': 'demo-operator', 'email': '', 'name': 'Demo Operator'}
 PUBLIC_ACTOR = {'sub': 'public-demo-visitor', 'email': '', 'name': 'Demo Visitor'}
 # 角色：登入即為 OPERATOR；ENGINEER_SUBS 列出的 SSO sub 另有 ENGINEER（複判放行、門檻、配方、追蹤決定）。
 # 展示模式與公開展示只有一個身分，同時具備兩種角色。
-ENGINEER_COMMANDS = {'release', 'settings'}
+ENGINEER_COMMANDS = {'release', 'settings', 'split', 'rework'}
 
 
 QUALITY_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')

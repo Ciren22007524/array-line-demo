@@ -103,6 +103,22 @@ public class MesServer {
                 respond(exchange, 200, STORE.act(lotId, action, actor, detail));
                 return;
             }
+            if (parts.length == 4 && parts[3].equals("split")) {
+                method(exchange, "POST");
+                var form = form(exchange, Set.of("childLotId", "waferIds", "reason", "actor"));
+                var child = STORE.split(lotId, identifier(required(form, "childLotId")),
+                        identifiers(required(form, "waferIds"), 100), required(form, "reason"), required(form, "actor"));
+                exchange.getResponseHeaders().set("Location", "/lots/" + child.get("lotId"));
+                respond(exchange, 201, child);
+                return;
+            }
+            if (parts.length == 4 && parts[3].equals("rework")) {
+                method(exchange, "POST");
+                var form = form(exchange, Set.of("stationId", "reason", "actor"));
+                respond(exchange, 200, STORE.rework(lotId, identifier(required(form, "stationId")),
+                        required(form, "reason"), required(form, "actor")));
+                return;
+            }
         }
         throw new ApiError(404, "not_found", "Unknown endpoint");
     }
@@ -244,13 +260,19 @@ public class MesServer {
                 execute("PRAGMA temp_store=FILE");
                 tx(true, () -> {
                     int version = count("PRAGMA user_version");
-                    if (version != 0 && version != 1) throw new SQLException("Unsupported schema version");
+                    if (version < 0 || version > 2) throw new SQLException("Unsupported schema version");
                     if (version == 0) {
                         execute("CREATE TABLE lots (id TEXT PRIMARY KEY, station_index INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0 CHECK(held IN (0,1)), hold_reason TEXT, event_count INTEGER NOT NULL DEFAULT 0)");
                         execute("CREATE TABLE wafers (id TEXT PRIMARY KEY, lot_id TEXT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, UNIQUE(lot_id, position))");
                         execute("CREATE TABLE route (lot_id TEXT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, station TEXT NOT NULL, PRIMARY KEY(lot_id, position), UNIQUE(lot_id, station))");
                         execute("CREATE TABLE events (lot_id TEXT NOT NULL REFERENCES lots(id), sequence INTEGER NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL, station TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(lot_id, sequence))");
                         execute("PRAGMA user_version=1");
+                    }
+                    if (version < 2) {
+                        // v2：拆批的母批與重工次數；既有批次 parent_id 為 NULL、rework_count 為 0。
+                        execute("ALTER TABLE lots ADD COLUMN parent_id TEXT REFERENCES lots(id)");
+                        execute("ALTER TABLE lots ADD COLUMN rework_count INTEGER NOT NULL DEFAULT 0");
+                        execute("PRAGMA user_version=2");
                     }
                     return null;
                 });
@@ -339,8 +361,65 @@ public class MesServer {
             });
         }
 
+        /** 拆批：指定片號移到新子批；子批沿用路線、目前站點與 hold 狀態，母批至少留一片。 */
+        synchronized Map<String, Object> split(String id, String childId, List<String> wafers, String reason, String actor) {
+            String operator = text(actor, 128, "actor");
+            String why = text(reason, 512, "reason");
+            return tx(true, () -> {
+                Lot parent = load(id, true);
+                if (parent.finished()) throw new ApiError(409, "lot_completed", "Completed lot cannot be split");
+                if (count("SELECT count(*) FROM lots WHERE id=?", childId) != 0)
+                    throw new ApiError(409, "lot_exists", "Lot already exists");
+                for (String wafer : wafers) {
+                    if (!parent.wafers.contains(wafer))
+                        throw new ApiError(409, "wafer_not_in_lot", "Wafer does not belong to the lot: " + wafer);
+                }
+                if (wafers.size() >= parent.wafers.size())
+                    throw new ApiError(409, "split_all_wafers", "At least one wafer must stay in the parent lot");
+                String station = parent.route.get(parent.index);
+                var child = new Lot(childId, wafers, parent.route);
+                child.index = parent.index;
+                child.held = parent.held;
+                child.holdReason = parent.holdReason;
+                child.parent = id;
+                child.reworkCount = parent.reworkCount;
+                execute("INSERT INTO lots(id, parent_id) VALUES(?,?)", childId, id);
+                for (int i = 0; i < wafers.size(); i++)
+                    execute("UPDATE wafers SET lot_id=?, position=? WHERE id=?", childId, i, wafers.get(i));
+                for (int i = 0; i < parent.route.size(); i++)
+                    execute("INSERT INTO route VALUES(?,?,?)", childId, i, parent.route.get(i));
+                child.event("SPLIT_FROM", operator, why + "（母批 " + id + "）", station);
+                save(child);
+                parent.wafers.removeAll(wafers);
+                parent.event("SPLIT", operator, why + "（子批 " + childId + "：" + String.join(",", wafers) + "）", station);
+                save(parent);
+                return child.snapshot();
+            });
+        }
+
+        /** 重工：HELD 批次退回目前站或已完成的站重做，次數加一並解除 hold。 */
+        synchronized Map<String, Object> rework(String id, String station, String reason, String actor) {
+            String operator = text(actor, 128, "actor");
+            String why = text(reason, 512, "reason");
+            return tx(true, () -> {
+                Lot lot = load(id, true);
+                if (!lot.held) throw new ApiError(409, "not_held", "Only a held lot can be sent to rework");
+                int target = lot.route.indexOf(station);
+                if (target < 0) throw new ApiError(409, "station_not_in_route", "Station is not in the lot route");
+                if (target > lot.index)
+                    throw new ApiError(409, "station_not_reached", "Rework must return to the current or a completed station");
+                lot.index = target;
+                lot.held = false;
+                lot.holdReason = null;
+                lot.reworkCount++;
+                lot.event("REWORK", operator, why, station);
+                save(lot);
+                return lot.snapshot();
+            });
+        }
+
         private Lot load(String id, boolean withHistory) throws SQLException {
-            try (var statement = prepare("SELECT station_index,held,hold_reason,event_count FROM lots WHERE id=?", id);
+            try (var statement = prepare("SELECT station_index,held,hold_reason,event_count,parent_id,rework_count FROM lots WHERE id=?", id);
                  var row = statement.executeQuery()) {
                 if (!row.next()) throw new ApiError(404, "lot_not_found", "Unknown lot");
                 var lot = new Lot(id, strings("SELECT id FROM wafers WHERE lot_id=? ORDER BY position", id),
@@ -349,6 +428,8 @@ public class MesServer {
                 lot.held = row.getBoolean(2);
                 lot.holdReason = row.getString(3);
                 lot.eventCount = row.getInt(4);
+                lot.parent = row.getString(5);
+                lot.reworkCount = row.getInt(6);
                 if (withHistory) lot.history.addAll(events(id, 100, 0, true));
                 return lot;
             }
@@ -367,8 +448,8 @@ public class MesServer {
         }
 
         private void save(Lot lot) throws SQLException {
-            execute("UPDATE lots SET station_index=?, held=?, hold_reason=?, event_count=? WHERE id=?",
-                    lot.index, lot.held ? 1 : 0, lot.holdReason, lot.eventCount, lot.id);
+            execute("UPDATE lots SET station_index=?, held=?, hold_reason=?, event_count=?, rework_count=? WHERE id=?",
+                    lot.index, lot.held ? 1 : 0, lot.holdReason, lot.eventCount, lot.reworkCount, lot.id);
             var event = lot.history.getLast();
             execute("INSERT INTO events VALUES(?,?,?,?,?,?,?)", lot.id, event.get("sequence"), event.get("type"),
                     event.get("actor"), event.get("reason"), event.get("stationId"), event.get("at"));
@@ -439,6 +520,8 @@ public class MesServer {
         final String id;
         final List<String> wafers;
         final List<String> route;
+        String parent;
+        int reworkCount;
         final List<Map<String, Object>> history = new ArrayList<>();
         int index;
         int eventCount;
@@ -447,7 +530,7 @@ public class MesServer {
 
         Lot(String id, List<String> wafers, List<String> route) {
             this.id = id;
-            this.wafers = wafers;
+            this.wafers = new ArrayList<>(wafers);
             this.route = route;
         }
 
@@ -468,6 +551,8 @@ public class MesServer {
             result.put("completedStations", index);
             result.put("nextStation", finished() ? null : route.get(index));
             result.put("holdReason", holdReason);
+            result.put("parentLotId", parent);
+            result.put("reworkCount", reworkCount);
             result.put("history", List.copyOf(history));
             result.put("historyTotal", eventCount);
             result.put("historyTruncated", eventCount > history.size());

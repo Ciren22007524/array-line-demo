@@ -161,6 +161,30 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.action('hold', reason='retry after lock released')[0], 200)
 
+    def test_v1_database_is_migrated_with_lots_kept(self):
+        self.db.parent.mkdir(parents=True)
+        with sqlite3.connect(self.db) as connection:
+            connection.executescript('''
+                CREATE TABLE lots (id TEXT PRIMARY KEY, station_index INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0 CHECK(held IN (0,1)), hold_reason TEXT, event_count INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE wafers (id TEXT PRIMARY KEY, lot_id TEXT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, UNIQUE(lot_id, position));
+                CREATE TABLE route (lot_id TEXT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, station TEXT NOT NULL, PRIMARY KEY(lot_id, position), UNIQUE(lot_id, station));
+                CREATE TABLE events (lot_id TEXT NOT NULL REFERENCES lots(id), sequence INTEGER NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL, station TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(lot_id, sequence));
+                INSERT INTO lots(id, event_count) VALUES('PERSIST', 1);
+                INSERT INTO wafers VALUES('PERSIST-01','PERSIST',0),('PERSIST-02','PERSIST',1);
+                INSERT INTO route VALUES('PERSIST',0,'S1'),('PERSIST',1,'S2');
+                INSERT INTO events VALUES('PERSIST',1,'CREATE','old','','','2026-01-01T00:00:00Z');
+                PRAGMA user_version=1;''')
+        self.start()
+        lot = self.snapshot()
+        self.assertEqual((lot['parentLotId'], lot['reworkCount'], lot['historyTotal']), (None, 0, 1))
+        self.action('hold', reason='after upgrade')
+        self.assertEqual(self.action('split', childLotId='PERSIST.H1', waferIds='PERSIST-02', reason='isolate')[0], 201)
+        self.stop()
+        self.start()
+        self.assertEqual(self.request('/lots/PERSIST.H1')[1]['parentLotId'], 'PERSIST')
+        with sqlite3.connect(self.db) as connection:
+            self.assertEqual(connection.execute('PRAGMA user_version').fetchone()[0], 2)
+
     def test_unknown_schema_refuses_start_without_reset(self):
         self.db.parent.mkdir(parents=True)
         with sqlite3.connect(self.db) as connection:

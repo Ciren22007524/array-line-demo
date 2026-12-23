@@ -43,7 +43,7 @@ async function command(name, payload={}) {
   try {
     state = await request('/api/commands/' + name, payload);
     render();
-    notify(state.mes.error ? `已記錄操作；MES 待同步：${state.mes.error}` : ({reset:'展示已重置，可建立新批次',new:'展示批次已建立',start:'已開始流片',pause:'已暫停',release:'已記錄複判並 release，請手動開始流片',settings:'展示門檻已儲存',fault:'模擬故障狀態已更新'}[name] || '操作完成'), !!state.mes.error);
+    notify(state.mes.error ? `已記錄操作；MES 待同步：${state.mes.error}` : ({reset:'展示已重置，可建立新批次',new:'展示批次已建立',start:'已開始流片',pause:'已暫停',release:'已記錄複判並 release，請手動開始流片',split:'異常片已拆成子批，母批仍待複判',rework:'已送重工，請手動開始流片',settings:'展示門檻已儲存',fault:'模擬故障狀態已更新'}[name] || '操作完成'), !!state.mes.error);
   } catch(error) { notify(error.message, true); }
   finally { busy = false; updateControls(); }
 }
@@ -55,12 +55,18 @@ function updateControls() {
   $('start').disabled = locked || !run || run.running || !run.connected || alarms.length > 0 || state.mes.actual !== 'ACTIVE' || !!state.mes.error;
   $('pause').disabled = locked || !run || !run.running;
   $('release').disabled = locked || !engineer() || !run || !!run.fault || !run.connected || !alarms.length || state.mes.actual !== 'HELD' || !!state.mes.error;
+  const disposable = !locked && engineer() && state?.mode === 'SIMULATION' && !!run && alarms.length > 0 && state.mes.actual === 'HELD' && !state.mes.error;
+  const flagged = new Set(alarms.map(a => a.waferId).filter(Boolean)), active = run?.wafers.filter(w => !w.splitLot) || [];
+  const splittable = active.filter(w => flagged.has(w.id)).length;
+  $('split').disabled = !disposable || !splittable || splittable === active.length;
+  $('rework').disabled = !disposable || !!run.fault || !run.connected;
   $('save-settings').disabled = locked || !engineer() || !!run?.running || alarms.length > 0;
   document.querySelectorAll('.fault').forEach(button => { button.disabled = locked || !run || run.wafers.every(w => w.completed); });
   $('export').disabled = !state?.events.length;
 }
 
 function waferLocation(wafer) {
+  if (wafer.splitLot) return `拆至子批 ${wafer.splitLot}`;
   if (wafer.completed) return '出料完成';
   if (wafer.position < 0) return '入料匣待機';
   if (wafer.position % 2 === 0) return `S0${wafer.position / 2 + 1} · ${names[wafer.position / 2]}`;
@@ -79,7 +85,7 @@ function render() {
   $('machine-state').textContent = !connected ? '狀態未知' : !run ? '待建立批次' : stale ? '位置資料過期' : alarms.length ? '異常暫停' : state.mes.error ? 'MES 待同步' : run.wafers.every(w => w.completed) ? '流片完成' : run.running ? '運轉中' : '已暫停';
   $('machine-caption').textContent = !run ? '準備開始展示' : alarms.length ? '請解除故障並人工複判' : run.running ? '模擬 sensor 正在產生事件' : '等待操作人員指令';
   $('inflight').textContent = run?.wafers.filter(w => w.position >= 0 && !w.completed).length || 0;
-  $('completed').textContent = run?.wafers.filter(w => w.completed).length || 0;
+  $('completed').textContent = run?.wafers.filter(w => w.completed && !w.splitLot).length || 0;
   $('alarm-count').innerHTML = alarms.length + '<small> 件</small>';
   $('alarm-count').style.color = alarms.length ? 'var(--amber)' : '';
   $('lot-label').textContent = run?.lotId || '尚未建立展示批次';
@@ -94,7 +100,7 @@ function render() {
   }).join('');
   $('heartbeat').textContent = run ? `${stale ? '資料過期 · 最後' : 'Sensor 心跳'} ${time(run.lastSeen)}` : '等待 sensor 心跳';
   $('wafer-count').textContent = `${run?.wafers.length || 0} WAFERS`;
-  if (run) $('wafers').innerHTML = run.wafers.map(w => `<tr><td><span class="wafer-id">${esc(w.id)}</span><span class="slot">SLOT ${String(w.slot).padStart(2,'0')}</span></td><td>${esc(waferLocation(w))}${stale ? '<span class="slot">最後已知位置</span>' : ''}</td><td><span class="badge ${stale || alarms.length ? 'warn' : w.completed ? 'neutral' : 'good'}">${stale ? '資料過期' : w.completed ? '已完成' : alarms.length ? '暫停' : w.position < 0 ? '待進料' : w.position % 2 ? '移動中' : 'Sensor 確認'}</span></td><td class="mono">${time(w.since)}</td></tr>`).join('');
+  if (run) $('wafers').innerHTML = run.wafers.map(w => `<tr><td><span class="wafer-id">${esc(w.id)}</span><span class="slot">SLOT ${String(w.slot).padStart(2,'0')}</span></td><td>${esc(waferLocation(w))}${stale ? '<span class="slot">最後已知位置</span>' : ''}</td><td><span class="badge ${stale || alarms.length ? 'warn' : w.completed ? 'neutral' : 'good'}">${stale ? '資料過期' : w.splitLot ? '已拆批' : w.completed ? '已完成' : alarms.length ? '暫停' : w.position < 0 ? '待進料' : w.position % 2 ? '移動中' : 'Sensor 確認'}</span></td><td class="mono">${time(w.since)}</td></tr>`).join('');
   const reading = run?.measurement;
   $('temperature').textContent = reading ? fixed(reading.value) : '—';
   const beyond = reading && (reading.value < settings.lower || reading.value > settings.upper);
@@ -131,7 +137,7 @@ function render() {
 }
 
 function eventDetail(e) {
-  if (e.kind === 'OPERATOR_COMMAND') return `${({new:'建立批次',start:'開始流片',pause:'暫停流片',release:'複判放行',settings:'修改門檻',fault:'模擬故障'}[e.command] || e.command)} · ${e.actor}`;
+  if (e.kind === 'OPERATOR_COMMAND') return `${({new:'建立批次',start:'開始流片',pause:'暫停流片',release:'複判放行',split:'拆批',rework:'重工',settings:'修改門檻',fault:'模擬故障'}[e.command] || e.command)} · ${e.actor}`;
   if (e.kind === 'SENSOR') return `${e.sensorId} ${e.edge === 'ON' ? '感應有片' : '感應離片'} · ${e.edge}`;
   if (e.kind === 'MEASUREMENT') return `展示溫度 ${fixed(e.value)} ${e.unit}`;
   if (e.kind === 'ALARM') return e.message;
@@ -140,6 +146,8 @@ function eventDetail(e) {
   if (e.kind === 'QUALITY_REJECTED') return `品質服務拒收 ${e.path}：${e.error || e.status}`;
   if (e.kind.startsWith('MES_')) return `MES 已確認 ${e.status}`;
   if (e.kind === 'RELEASE_REQUEST') return e.reason;
+  if (e.kind === 'LOT_SPLIT') return `拆出 ${e.waferIds.join(', ')} → 子批 ${e.childLotId}（${e.reason}）`;
+  if (e.kind === 'LOT_REWORK') return `回 ${e.stationId} 重工，第 ${e.reworkCount} 次（${e.reason}）`;
   if (e.kind === 'RETENTION_PRUNED') return `保留期限 ${e.days} 天：清除 ${e.events} 筆事件、${e.equipmentStates} 筆狀態轉換`;
   if (e.kind === 'EQUIPMENT_STATE') return `設備狀態 → ${(EQ_STATE[e.state] || [e.state])[0]}：${e.reason}`;
   if (e.kind === 'EAP_RECIPE') return `RMS ${({UPLOADED:'上傳',APPROVED:'核准',DOWNLOADED:'下載'}[e.action] || e.action)} ${e.ppid} v${e.version} · ${e.actor}`;
@@ -455,6 +463,10 @@ async function poll() {
 for (const name of ['new','start','pause']) $(name).addEventListener('click', () => command(name));
 document.querySelectorAll('.fault').forEach(button => button.addEventListener('click', () => command('fault',{type:button.dataset.fault})));
 $('release-form').addEventListener('submit', event => { event.preventDefault(); command('release', {reason:$('reason').value}); });
+['split', 'rework'].forEach(name => $(name).addEventListener('click', () => {
+  if (!$('reason').reportValidity()) return;
+  command(name, {reason:$('reason').value});
+}));
 $('settings-form').addEventListener('submit', event => { event.preventDefault(); command('settings', {lower:Number($('lower').value),upper:Number($('upper').value),dwellSeconds:Number($('dwell').value),staleSeconds:Number($('stale').value)}); });
 $('export').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(state.events,null,2)], {type:'application/json'});

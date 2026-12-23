@@ -1,10 +1,14 @@
 """以 HTTP 跑完 README 的 demo 情境：建立批次 → 流片 → S04 溫度超限 → FDC 要求 MES hold → 人工 release → 完成。
 
 只用標準函式庫，對 DEMO_MODE 或 PUBLIC_DEMO 的 monitor 執行：
-    python3 tests/demo_scenario.py [後端網址] [前端 origin] [--scenario measurement|disconnect|recipe|particle]
+    python3 tests/demo_scenario.py [後端網址] [前端 origin] [--scenario measurement|disconnect|recipe|particle|split|rework]
 
 particle：S05 檢查站微粒污染 → 缺陷檢查服務判定 NG 面板（不會 hold，品質異常由放行後的分析處理）。
 有設定缺陷檢查服務時，每個情境結束都確認三片的檢查結果已轉送並可從畫面查詢。
+
+split／rework（內建模擬器）：S04 超限 hold 後，不直接 release，而是
+- split：把觸發異常的片號拆成子批（子批在 MES 維持 hold），母批 release 後完成其餘兩片
+- rework：整批回本站重工（MES 重工次數加一並解除 hold），重新開始後三片完成
 
 disconnect 與 recipe 需要 EQUIPMENT_SOURCE=eap（C# 模擬機台＋EAP）：
 - disconnect：機台斷線 → 心跳逾時 SENSOR_STALE → MES hold → 機台恢復、EAP 自動重連 → release → 完成
@@ -21,7 +25,7 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 parser = argparse.ArgumentParser()
 parser.add_argument('base', nargs='?', default='http://127.0.0.1:8082')
 parser.add_argument('origin', nargs='?')
-parser.add_argument('--scenario', choices=('measurement', 'disconnect', 'recipe', 'particle'), default='measurement')
+parser.add_argument('--scenario', choices=('measurement', 'disconnect', 'recipe', 'particle', 'split', 'rework'), default='measurement')
 ARGS = parser.parse_args()
 BASE = ARGS.base.rstrip('/')
 ORIGIN = (ARGS.origin or BASE).rstrip('/')
@@ -104,8 +108,8 @@ def main():
         assert summary and all(w['defectCount'] >= 12 for w in summary['wafers']), summary
         step(f'三片出料、MES COMPLETED；缺陷檢查服務判定面板良率 {summary["panelYield"]:.1%}')
         return
-    alarm_code = {'measurement': 'MEASUREMENT_LIMIT', 'disconnect': 'SENSOR_STALE', 'recipe': 'RECIPE_MISMATCH'}[ARGS.scenario]
-    if ARGS.scenario == 'measurement':
+    alarm_code = {'measurement': 'MEASUREMENT_LIMIT', 'split': 'MEASUREMENT_LIMIT', 'rework': 'MEASUREMENT_LIMIT', 'disconnect': 'SENSOR_STALE', 'recipe': 'RECIPE_MISMATCH'}[ARGS.scenario]
+    if ARGS.scenario in ('measurement', 'split', 'rework'):
         step(f'批次 {lot}：注入 S04 展示溫度超限，開始流片')
         call('/api/commands/fault', {'type': 'measurement'})
         call('/api/commands/start', {})
@@ -129,10 +133,27 @@ def main():
     if ARGS.scenario == 'recipe':
         recover_recipe()
     call('/api/commands/fault', {'type': 'clear'})
-    call('/api/commands/release', {'reason': f'展示複判：{alarm_code} 為注入的模擬故障'})
+    wafers = 3
+    if ARGS.scenario == 'split':
+        state = call('/api/commands/split', {'reason': '展示：隔離量測超限片'})
+        split = [w for w in state['run']['wafers'] if w.get('splitLot')]
+        assert len(split) == 1 and split[0]['splitLot'] == lot + '.H1', state['run']['wafers']
+        assert state['mes']['actual'] == 'HELD' and not state['mes']['error'], state['mes']
+        step(f'拆批：{split[0]["id"]} 拆成子批 {split[0]["splitLot"]}（MES 維持 hold），母批仍待複判')
+        wafers = 2
+    if ARGS.scenario == 'rework':
+        state = call('/api/commands/rework', {'reason': '展示：重新量測'})
+        assert state['run']['reworkCount'] == 1 and state['mes']['actual'] == 'ACTIVE', (state['run'], state['mes'])
+        assert all(w['position'] == -1 for w in state['run']['wafers']), state['run']['wafers']
+        step('重工：MES 重工次數 1、解除 hold，三片回到入料匣重新流片')
+        call('/api/commands/start', {})
+    else:
+        call('/api/commands/release', {'reason': f'展示複判：{alarm_code} 為注入的模擬故障'})
     wait('MES ACTIVE after release', lambda s: s['mes']['actual'] == 'ACTIVE' and not s['mes'].get('releaseRequested'))
     state = call('/api/state')
-    if all(w['completed'] for w in state['run']['wafers']):
+    if ARGS.scenario == 'rework':
+        pass
+    elif all(w['completed'] for w in state['run']['wafers']):
         # 斷線期間機台仍把手上的批次跑完；補送的事件到齊後，release 完成即結案，不需再開始。
         step('人工複判 release，MES 恢復 ACTIVE；機台已在斷線期間完成出料')
     else:
@@ -142,20 +163,20 @@ def main():
     check_equipment_states(state)
     actors = {e.get('actor') for e in state['events'] if e['kind'] == 'OPERATOR_COMMAND'}
     assert actors == {session['user']['sub']}, actors
-    step(f'三片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 {session["user"]["sub"]}')
-    check_quality(state, lot)
+    step(f'{wafers} 片出料，MES 批次 {lot} COMPLETED；人工操作記錄為 {session["user"]["sub"]}')
+    check_quality(state, lot, wafers)
 
 
-def check_quality(state, lot):
-    """有缺陷檢查服務時：等待轉送完成，確認三片的檢查結果可經 monitor 查詢。"""
+def check_quality(state, lot, wafers=3):
+    """有缺陷檢查服務時：等待轉送完成，確認各片的檢查結果可經 monitor 查詢（拆出的片號不在母批）。"""
     if 'defects' not in (state.get('quality') or {}).get('services', []):
         return None
     wait('inspection results forwarded', lambda s: s['quality']['outbox'] == 0, timeout=60)
     summary = call(f'/api/quality/lots/{lot}')
-    assert summary['waferCount'] == 3, summary
+    assert summary['waferCount'] == wafers, summary
     wafer = call(f'/api/quality/wafers/{summary["wafers"][0]["waferId"]}')
     assert len(wafer['panels']) == 6, wafer
-    step(f'缺陷檢查：3 片已判定，缺陷 {summary["defectCount"]} 顆，面板良率 {summary["panelYield"]:.1%}')
+    step(f'缺陷檢查：{wafers} 片已判定，缺陷 {summary["defectCount"]} 顆，面板良率 {summary["panelYield"]:.1%}')
     if 'analytics' in state['quality']['services']:
         overview = call('/api/analytics/summary')
         assert any(p['lotId'] == lot for p in overview['cChart']['points']), 'lot missing from c chart'
