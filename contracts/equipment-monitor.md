@@ -40,7 +40,20 @@ S01–S06。修改後需重新啟動（容器須重新建置）；既有批次�
 - 解除模擬故障不會清除異常或自動 release。
   需 MES 已確認 HELD、解除故障、填寫原因後人工 release，再按開始恢復流片。
 - 不自動 release 外部操作造成的 MES hold；由原操作來源確認與放行。
-- 全部三片出料後才將 MES 批次的 `DEMO-SENSOR` 站過站完成；不代表支援 MES 拆批或片級過站。
+- 全部三片出料後才將 MES 批次的 `DEMO-SENSOR` 站過站完成；片號不分開過站，要分開處理時先拆批。
+
+## 拆批與重工
+
+hold 的批次除了 release，還有兩種處置，都只在 MES 已確認 HELD、有待複判異常時可用：
+
+- **拆批**：只拆出異常有對應片號的片子（例如 S04 超限那片；sensor 逾時沒有片號，不能拆）。
+  MES 建立子批後，片號從產線移出、顯示「已拆批」，母批仍待複判，release 後其餘片號繼續。
+  異常涵蓋整批時不能拆，請改用重工或 release。MES 回應遺失後重送，若子批的母批與片號相符就視為同一次拆批。
+- **重工**：故障解除後，MES 把批次退回 `DEMO-SENSOR` 重做並解除 hold；monitor 關閉異常、未拆出的片號回到入料匣，
+  記錄 `reworkCount`，需手動重新開始。
+- 兩者都直接呼叫 MES，MES 成功後才改本地狀態；失敗時本地狀態不變（回 409 並說明原因）。
+  事件分別記 `LOT_SPLIT`、`LOT_REWORK`。
+- EAP 模式暫不支援：片號在實體機台上，拆批或重工需要實際搬運與機台端的配合。
 - 人工暫停期間不計占用逾時；再次開始時重開計時窗口。斷線心跳逾時仍生效。
 
 ## HTTP
@@ -62,6 +75,8 @@ MES 繼續由 Java 25 服務提供，不改變原有 API。
 | `POST /api/commands/pause` | `{}`；暫停位置步進，保持心跳 |
 | `POST /api/commands/fault` | `{"type":"jam"}`；允許 jam、measurement、particle、disconnect、clear（EAP 模式另有 recipe-tamper） |
 | `POST /api/commands/release` | `{"reason":"展示複判正常"}`；人工確認原因 1–512 字 |
+| `POST /api/commands/split` | `{"reason":"隔離異常片"}`；把待複判異常對應的片號拆成子批 `{lotId}.H{n}`，子批在 MES 維持 hold |
+| `POST /api/commands/rework` | `{"reason":"重新量測"}`；整批回 `DEMO-SENSOR` 重工，解除異常並回到入料匣，需手動重新開始 |
 | `POST /api/commands/settings` | `{"lower":20,"upper":30,"dwellSeconds":12,"staleSeconds":8}` |
 
 POST 只接受 `application/json`，body 上限 8 KiB；跨來源瀏覽器寫入回 403，
@@ -111,7 +126,7 @@ MES 批次、狀態與履歷仍存於原有 MES 資料庫。兩者不直接共�
 | 角色 | 取得方式 | 可以做 |
 | --- | --- | --- |
 | `OPERATOR` | 登入即有 | 建立批次、開始、暫停、注入展示故障、追蹤案件註記、檢視全部資料 |
-| `ENGINEER` | SSO sub 列在 `ENGINEER_SUBS` | 另可複判 release、修改 FDC 門檻、配方上傳／核准／下載、追蹤案件的確認放行／再次 hold／解除 |
+| `ENGINEER` | SSO sub 列在 `ENGINEER_SUBS` | 另可複判 release、拆批、重工、修改 FDC 門檻、配方上傳／核准／下載、追蹤案件的確認放行／再次 hold／解除 |
 
 - 角色只在伺服器端判斷，不足時回 403 `forbidden_role`；`/api/auth/session` 回傳 `roles`，畫面據此停用按鈕。
 - 角色來自部署設定而不是 SSO token：不需要修改認證服務，也不會因前端送來的欄位而提升權限。

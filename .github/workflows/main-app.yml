@@ -43,6 +43,7 @@ jobs:
       - run: python tests/follow_up.py
       - run: python tests/equipment_states.py
       - run: python tests/retention.py
+      - run: python tests/lot_disposition.py
       - run: python tests/main_app_sso.py
       - run: python tests/mes_service_auth.py
       - run: python tests/persistence_mes.py

@@ -400,8 +400,28 @@
 **驗證**
 - `tests/retention.py`（5 項）：monitor 清除與時間軸起點、每小時一次與 0 不清除、缺陷分批清除、只刪舊的已結案案件、設定檢查。
 
+## 拆批與重工
+
+**新增**
+- MES `POST /lots/{id}/split`：指定片號移到子批，子批沿用路線、站點與 hold，記錄母批；母批至少留一片。
+- MES `POST /lots/{id}/rework`：HELD 批次退回目前站或已完成的站，解除 hold、重工次數加一。
+- 批次快照新增 `parentLotId`、`reworkCount`；履歷新增 SPLIT／SPLIT_FROM／REWORK；schema 升到版本 2，版本 1 自動升級。
+- monitor 指令 `split`（拆出異常片號成 `{lotId}.H{n}`）與 `rework`（整批回本站重跑），需要工程師角色；畫面加兩個按鈕。
+
+**設計考量**
+- 只新增端點，既有建立、過站、hold、release 的行為不變。
+- 子批沿用 hold：拆出的是異常片，不能因為拆批就被放行；母批 release 不影響子批。
+- monitor 在 MES 成功後才改本地狀態；拆批回應遺失時，以子批的母批與片號核對是否為同一次操作。
+- EAP 模式暫不支援：片號在實體機台上，需要搬運與機台端配合。
+
+**驗證**
+- `tests/mes_workflow.py` 新增拆批與重工 2 項、`tests/persistence_mes.py` 新增版本 1 升級 1 項（對 Java MES）。
+- `tests/lot_disposition.py`（5 項）：拆批後其餘片號完成、回應遺失後重送、重工後重跑完成、前置條件、無片號異常不可拆。
+- `tests/demo_scenario.py --scenario split|rework` 在公開展示容器（模擬器＋Java MES）通過。
+
 ## 已知限制
 
 - MES 生產履歷不自動刪除，封存方式尚未定義；只支援單機。
-- 人工操作以 SSO sub 記錄，角色只分操作員與工程師兩級，由部署設定指定；整批共同過站，未支援拆批與重工。
+- 人工操作以 SSO sub 記錄，角色只分操作員與工程師兩級，由部署設定指定。
+- 拆批與重工只在內建模擬器模式可從監控操作；未支援合批，MES 寫入沒有冪等鍵。
 - 機台、sensor 與量測全部是模擬資料，尚未接真實機台介面。

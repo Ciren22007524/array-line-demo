@@ -68,10 +68,10 @@ Temurin 主版本標籤會隨安全更新變動，尚未鎖定映像 digest。
 ## MES 展示腳本
 
 MES 啟動後執行 `python3 demo/mes_flow.py`，可依序操作建立批次與片號、
-過站、hold 阻擋、release 恢復並完成整批。
+過站、hold 阻擋、release 恢復並完成整批，再示範拆批與重工。
 詳細手動操作見 [展示情境](../demo/README.md)，欄位與狀態規則見 [MES API](../contracts/mes-api.md)。
 
 資料保存於 SQLite，**重啟後保留**；原生預設 `data/mes.sqlite`，可用 `MES_DB_PATH` 指定。
 Compose 使用 `mes-data` named volume，`docker compose down` 不刪資料，`down -v` 會刪除。
-清單與履歷採分頁，詳見 [儲存、備份與空間管理](storage.md)。監控使用 SSO，MES 僅接受內部服務 token；角色分級尚未實作，
-僅供可信任環境展示；不直接用於真實產線。各片隨整批共同過站。
+清單與履歷採分頁，詳見 [儲存、備份與空間管理](storage.md)。監控使用 SSO，MES 僅接受內部服務 token；角色由監控端檢查，
+僅供可信任環境展示；不直接用於真實產線。各片隨整批共同過站，要分開處理時先拆批（見 [MES API](../contracts/mes-api.md)）。

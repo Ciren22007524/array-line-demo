@@ -189,5 +189,53 @@ class MesWorkflowTest(unittest.TestCase):
         self.assertEqual([e['type'] for e in lot['history']], ['CREATE', 'PASS'])
 
 
+    def test_split_moves_wafers_to_a_child_lot_with_history(self):
+        self.wafers = [self.lot + f'-0{n}' for n in range(1, 4)]
+        self.assertEqual(self.create(route='S1,S2,S3')[0], 201)
+        self.action('pass', stationId='S1')
+        self.action('hold', reason='量測異常')
+        child = self.lot + '.H1'
+        status, lot = self.action('split', childLotId=child, waferIds=self.wafers[2], reason='隔離異常片')
+        self.assertEqual(status, 201)
+        self.assertEqual((lot['lotId'], lot['parentLotId'], lot['waferIds']), (child, self.lot, [self.wafers[2]]))
+        self.assertEqual((lot['status'], lot['nextStation'], lot['holdReason']), ('HELD', 'S2', '量測異常'))
+        self.assertEqual(lot['history'][0]['type'], 'SPLIT_FROM')
+        parent = self.get()
+        self.assertEqual(parent['waferIds'], self.wafers[:2])
+        self.assertEqual(parent['history'][-1]['type'], 'SPLIT')
+        self.assertIn(child, parent['history'][-1]['reason'])
+        self.assertIsNone(parent['parentLotId'])
+        # 子批獨立：母批 release 不影響子批
+        self.action('release', reason='其餘片號正常')
+        self.assertEqual(self.request('/lots/' + child)[1]['status'], 'HELD')
+        for fields, code in ((dict(childLotId=child, waferIds=self.wafers[0]), 'lot_exists'),
+                             (dict(childLotId=child + 'X', waferIds=self.wafers[2]), 'wafer_not_in_lot'),
+                             (dict(childLotId=child + 'X', waferIds=','.join(self.wafers[:2])), 'split_all_wafers')):
+            status, error = self.action('split', reason='r', **fields)
+            self.assertEqual((status, error['error']), (409, code))
+        self.assertEqual(self.get()['waferIds'], self.wafers[:2])
+
+    def test_rework_returns_a_held_lot_to_an_earlier_station(self):
+        self.create(route='S1,S2,S3,S4')
+        self.action('pass', stationId='S1')
+        self.action('pass', stationId='S2')
+        status, error = self.action('rework', stationId='S1', reason='重做')
+        self.assertEqual((status, error['error']), (409, 'not_held'))
+        self.action('hold', reason='膜厚異常')
+        for station, code in (('S9', 'station_not_in_route'), ('S4', 'station_not_reached')):
+            status, error = self.action('rework', stationId=station, reason='重做')
+            self.assertEqual((status, error['error']), (409, code))
+        status, lot = self.action('rework', stationId='S2', reason='剝膜重鍍')
+        self.assertEqual(status, 200)
+        self.assertEqual((lot['status'], lot['nextStation'], lot['completedStations'], lot['reworkCount']),
+                         ('ACTIVE', 'S2', 1, 1))
+        self.assertEqual((lot['history'][-1]['type'], lot['history'][-1]['stationId']), ('REWORK', 'S2'))
+        self.assertEqual(self.action('pass', stationId='S3')[1]['error'], 'wrong_station')
+        self.action('pass', stationId='S2')
+        self.action('hold', reason='再次異常')
+        self.assertEqual(self.action('rework', stationId='S1', reason='整批重來')[1]['reworkCount'], 2)
+        self.assertEqual(self.action('rework', stationId='S1', reason='')[0], 400)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

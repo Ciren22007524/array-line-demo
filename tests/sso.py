@@ -191,7 +191,8 @@ class RoleTest(unittest.TestCase):
         def post(path, body=None):
             return client.post(web.origin + path, json=body or {}, headers=headers, timeout=10)
         self.assertEqual(post('/api/commands/new').status_code, 200)
-        for path, body in (('/api/commands/release', {'reason': 'x'}), ('/api/commands/settings', {'lower': 20}),
+        for path, body in (('/api/commands/release', {'reason': 'x'}), ('/api/commands/split', {'reason': 'x'}),
+                           ('/api/commands/rework', {'reason': 'x'}), ('/api/commands/settings', {'lower': 20}),
                            ('/api/recipes/PH-DEMO-A/download', None), ('/api/recipes/PH-DEMO-A/versions/2/approve', None)):
             response = post(path, body)
             self.assertEqual((response.status_code, response.json()['error']), (403, 'forbidden_role'), path)
