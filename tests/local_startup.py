@@ -1,4 +1,5 @@
 """以實際 CLI／Waitress 驗證 dotenv 與既有環境變數優先序。"""
+import json
 import os
 from pathlib import Path
 import socket
@@ -66,7 +67,7 @@ class LocalStartupTest(unittest.TestCase):
                 log.seek(0)
                 diagnostics = log.read()
                 self.assertIn('startup.runtime', diagnostics)
-                self.assertIn(str(path), diagnostics)
+                self.assertIn(json.dumps(str(path)), diagnostics)
                 self.assertIn('startup.sources', diagnostics)
                 self.assertIn('oidc.authorize', diagnostics)
                 self.assertNotIn(provider.client_secret, diagnostics)
